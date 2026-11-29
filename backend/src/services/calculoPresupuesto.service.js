@@ -47,8 +47,8 @@ export function crearDetalle({ categoria, descripcion, cantidad, precioUnitario,
     if (!CATEGORIAS_DETALLE.includes(categoria)) {
         throw new TypeError(`categoria no permitida: ${categoria}`);
     }
-    if (esArriendoTercero && !['EQUIPAMIENTO', 'AJUSTE_EVENTO'].includes(categoria)) {
-        throw new TypeError('Solo las líneas de equipamiento y sus ajustes pueden ser arriendo a terceros');
+    if (esArriendoTercero && !['EQUIPAMIENTO', 'OTRO', 'AJUSTE_EVENTO'].includes(categoria)) {
+        throw new TypeError('Solo las líneas de equipamiento, otros y sus ajustes pueden tener margen externo');
     }
     if (codigoEquipo !== undefined && codigoEquipo !== null && !['EQUIPAMIENTO', 'AJUSTE_EVENTO'].includes(categoria)) {
         throw new TypeError('Solo las líneas de equipamiento y sus ajustes pueden referenciar un equipo');
@@ -59,6 +59,9 @@ export function crearDetalle({ categoria, descripcion, cantidad, precioUnitario,
 
     if (cantidad === 0) {
         throw new TypeError('cantidad debe ser mayor que cero');
+    }
+    if (categoria === 'OTRO' && cantidad !== 1) {
+        throw new TypeError('Las líneas de otros deben tener cantidad 1 y un precio total');
     }
 
     const subtotal = cantidad * precioUnitario;
@@ -81,7 +84,7 @@ export function calcularTotales(detalles) {
     const subtotal = detalles.reduce((suma, detalle) => suma + detalle.subtotal, 0);
     const baseMargen = detalles
         .filter((detalle) =>
-            ['EQUIPAMIENTO', 'AJUSTE_EVENTO'].includes(detalle.categoria) &&
+            ['EQUIPAMIENTO', 'OTRO', 'AJUSTE_EVENTO'].includes(detalle.categoria) &&
             detalle.esArriendoTercero
         )
         .reduce((suma, detalle) => suma + detalle.subtotal, 0);
@@ -140,7 +143,7 @@ export function calcularCotizacionInicial({
         if (cantidad === 0) continue;
 
         if (tieneEquipo) {
-            const tarifaHora = plantilla.equipo.arriendoHoraReferencial ?? 0;
+            const tarifaHora = plantilla.equipo.esExterno ? (plantilla.equipo.arriendoHoraReferencial ?? 0) : 0;
             detalles.push(crearDetalle({
                 categoria: 'EQUIPAMIENTO',
                 descripcion: `${plantilla.equipo.nombre} (estimado por ${horasTotales} horas)`,

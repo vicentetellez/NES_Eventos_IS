@@ -45,5 +45,5 @@ export const vistaPreviaCantidadPersonasSchema = z.object({
 }).strict();
 
 export const rechazarPresupuestoSchema = z.object({
-    observacion: z.string().trim().min(100, 'El motivo debe tener al menos 100 caracteres.').max(1000)
+    observacion: z.string().trim().min(20, 'El motivo debe tener al menos 20 caracteres.').max(1000)
 }).strict();
