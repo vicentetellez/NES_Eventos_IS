@@ -108,6 +108,7 @@ model CentroEvento {
   nombre            String   @unique @db.VarChar(150)
   direccionExacta   String?  @map("direccion_exacta") @db.VarChar(255)
   capacidadPersonas Int      @map("capacidad_personas")
+  horasMontajeDesmontaje Int? @map("horas_montaje_desmontaje")
   nombreDueno       String?  @map("nombre_dueno") @db.VarChar(100)
   telefonoDueno     String?  @map("telefono_dueno") @db.VarChar(20)
   activo            Boolean  @default(true) @map("activo")
@@ -241,7 +242,7 @@ model Evento {
   banqueterias             EventoTieneBanqueteria[]
   participaciones          TrabajadorParticipaEvento[]
   presupuesto              Presupuesto?
-  comprobanteAbono         ComprobanteAbono?
+  comprobantesAbono        ComprobanteAbono[]
   evaluacionEvento         EvaluacionEvento?
   evaluacionesTrabajadores EvaluacionTrabajador[]
 
@@ -310,7 +311,8 @@ model Presupuesto {
 
 model ComprobanteAbono {
   codigo           Int       @id @default(autoincrement())
-  codigoEvento     Int       @unique @map("codigo_evento")
+  codigoEvento     Int       @map("codigo_evento")
+  etapa            String    @default("PRIMER_ABONO") @db.VarChar(20)
   contenido        Bytes
   tipo             String    @db.VarChar(50)
   estado           String    @db.VarChar(20)
@@ -324,6 +326,7 @@ model ComprobanteAbono {
   usuarioCarga     Usuario   @relation("UsuarioSubeComprobante", fields: [rutUsuarioCarga], references: [rut])
   usuarioRevision  Usuario?  @relation("UsuarioRevisaComprobante", fields: [rutUsuarioRevision], references: [rut])
 
+  @@unique([codigoEvento, etapa])
   @@map("comprobante_abono")
 }
 
