@@ -556,13 +556,13 @@ async function seedCentroEventos(){
         const countCentroEvento = await prisma.centroEvento.count();
         if(countCentroEvento === 0){
             const centrosEvento = [
-                { nombre: 'Centro de Eventos la Cúpula', direccionExacta: 'Concepción', capacidadPersonas: 1000 },
-                { nombre: 'Espacio Pérgola', direccionExacta: 'Concepción', capacidadPersonas: 500 },
-                { nombre: 'Salón los Nogales', direccionExacta: 'Concepción', capacidadPersonas: 300 },
-                { nombre: 'Centro Cultural el Parque', direccionExacta: 'Concepción', capacidadPersonas: 400},
-                { nombre: 'Bodega 15', direccionExacta: 'Concepción', capacidadPersonas: 800 },
-                { nombre: 'Hotel Kennedy', direccionExacta: 'Concepción', capacidadPersonas: 250 },
-                { nombre: 'Espacio Riesco', direccionExacta: 'Concepción', capacidadPersonas: 2000 }
+                { nombre: 'Centro de Eventos la Cúpula', direccionExacta: 'Concepción', capacidadPersonas: 1000, horasMontajeDesmontaje: 4 },
+                { nombre: 'Espacio Pérgola', direccionExacta: 'Concepción', capacidadPersonas: 500, horasMontajeDesmontaje: 3 },
+                { nombre: 'Salón los Nogales', direccionExacta: 'Concepción', capacidadPersonas: 300, horasMontajeDesmontaje: 3 },
+                { nombre: 'Centro Cultural el Parque', direccionExacta: 'Concepción', capacidadPersonas: 400, horasMontajeDesmontaje: 3 },
+                { nombre: 'Bodega 15', direccionExacta: 'Concepción', capacidadPersonas: 800, horasMontajeDesmontaje: 4 },
+                { nombre: 'Hotel Kennedy', direccionExacta: 'Concepción', capacidadPersonas: 250, horasMontajeDesmontaje: 2 },
+                { nombre: 'Espacio Riesco', direccionExacta: 'Concepción', capacidadPersonas: 2000, horasMontajeDesmontaje: 4 }
             ];
             await prisma.centroEvento.createMany({ data: centrosEvento });
             console.log('Centros de eventos sembrados correctamente.');
@@ -852,7 +852,6 @@ async function seedCatalogosPresupuesto(){
         { nombre: 'Garzon', tarifaHoraReferencial: 8000 },
         { nombre: 'Productor general', tarifaHoraReferencial: 22000 },
         { nombre: 'Iluminador', tarifaHoraReferencial: 0 },
-        { nombre: 'Conductor', tarifaHoraReferencial: 0 },
         { nombre: 'Auxiliar', tarifaHoraReferencial: 0 },
         { nombre: 'Electrico', tarifaHoraReferencial: 0 },
         { nombre: 'Personal de apoyo', tarifaHoraReferencial: 0 }
@@ -874,11 +873,11 @@ async function seedCatalogosPresupuesto(){
 
     const plantillas = [
         { tipo: 'Conciertos', equipo: 'Sistemas de sonido completos', cantidadFija: 2, ratioInvitados: 0 },
-        { tipo: 'Conciertos', especialidad: 'Tecnico de sonido', cantidadFija: 2, ratioInvitados: 200 },
+        { tipo: 'Conciertos', especialidad: 'Tecnico de sonido', cantidadFija: 1, ratioInvitados: 0 },
         { tipo: 'Matrimonios', equipo: 'Sistemas de sonido completos', cantidadFija: 1, ratioInvitados: 0 },
-        { tipo: 'Matrimonios', especialidad: 'Garzon', cantidadFija: 0, ratioInvitados: 20 },
+        { tipo: 'Matrimonios', especialidad: 'Garzon', cantidadFija: 8, ratioInvitados: 0 },
         { tipo: 'Seminarios', equipo: 'Pantallas LED', cantidadFija: 1, ratioInvitados: 0 },
-        { tipo: 'Seminarios', especialidad: 'Tecnico de sonido', cantidadFija: 1, ratioInvitados: 250 }
+        { tipo: 'Seminarios', especialidad: 'Tecnico de sonido', cantidadFija: 1, ratioInvitados: 0 }
     ];
 
     for (const plantilla of plantillas) {
