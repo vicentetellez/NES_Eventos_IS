@@ -79,8 +79,6 @@ export default function PanelUsuarios() {
     const rut = usuario.persona.rut;
     const nuevoEstado = !usuario.activo;
     const isOwnAccount = rut === (user.rut || user.persona?.rut);
-    if (isOwnAccount && !nuevoEstado && !window.confirm('Al desactivar tu cuenta se cerrará tu sesión. ¿Deseas continuar?')) return;
-
     setError('');
     setNotice('');
     setChangingStatus(rut);

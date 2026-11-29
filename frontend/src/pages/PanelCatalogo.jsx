@@ -30,6 +30,7 @@ const catalogs = {
       { name: 'nombre', label: 'Nombre', required: true },
       { name: 'direccionExacta', label: 'Dirección' },
       { name: 'capacidadPersonas', label: 'Capacidad de personas', type: 'number', required: true },
+      { name: 'horasMontajeDesmontaje', label: 'Horas de montaje/desmontaje', type: 'number', required: true },
       { name: 'nombreDueno', label: 'Nombre del dueño' },
       { name: 'telefonoDueno', label: 'Teléfono de contacto', maxLength: 15 },
     ],
