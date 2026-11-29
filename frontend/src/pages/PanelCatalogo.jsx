@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Landmark, Pencil, Sparkles, Utensils } from 'lucide-react';
 import {
   changeCentroEventoStatus,
   createCentroEvento,
@@ -24,7 +25,7 @@ const catalogs = {
     label: 'Centros de eventos',
     singular: 'centro de evento',
     plural: 'centros de eventos',
-    icon: '🏛️',
+    icon: Landmark,
     collectionKey: 'centroEventos',
     fields: [
       { name: 'nombre', label: 'Nombre', required: true },
@@ -43,7 +44,7 @@ const catalogs = {
     label: 'Tipos de eventos',
     singular: 'tipo de evento',
     plural: 'tipos de eventos',
-    icon: '✨',
+    icon: Sparkles,
     collectionKey: 'tipoEventos',
     fields: [
       { name: 'nombre', label: 'Nombre', required: true },
@@ -59,7 +60,7 @@ const catalogs = {
     label: 'Banqueterías',
     singular: 'banquetería',
     plural: 'banqueterías',
-    icon: '🍽️',
+    icon: Utensils,
     collectionKey: 'banqueteria',
     fields: [
       { name: 'nombre', label: 'Nombre', required: true },
@@ -253,13 +254,13 @@ export default function PanelCatalogo() {
                 setSelectedKey(key);
               }}
               aria-pressed={selectedKey === key}
-              className={`rounded-lg border px-4 py-3 text-sm font-medium transition ${
+              className={`inline-flex items-center gap-2 rounded-lg border px-4 py-3 text-sm font-medium transition ${
                 selectedKey === key
                   ? 'border-[#c9a84c]/50 bg-[#c9a84c]/10 text-[#c9a84c]'
                   : 'border-white/10 bg-[#131622] text-[#f0ece4]/60 hover:border-white/20 hover:text-[#f0ece4]'
               }`}
             >
-              <span className="mr-2" aria-hidden="true">{item.icon}</span>
+              <item.icon size={18} aria-hidden="true" />
               {item.label}
             </button>
           ))}
@@ -347,10 +348,10 @@ export default function PanelCatalogo() {
                       type="button"
                       onClick={() => startEdit(item)}
                       aria-label={`Modificar ${item.nombre}`}
-                      className="rounded-lg border border-white/10 px-3 py-2 text-sm text-[#f0ece4]/70 transition hover:border-[#c9a84c]/40 hover:text-[#c9a84c]"
+                      className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-[#f0ece4]/70 transition hover:border-[#c9a84c]/40 hover:text-[#c9a84c]"
                     >
-                      <span aria-hidden="true">✏️</span>
-                      <span className="ml-2">Modificar</span>
+                      <Pencil size={16} aria-hidden="true" />
+                      <span>Modificar</span>
                     </button>
                     <button
                       type="button"
