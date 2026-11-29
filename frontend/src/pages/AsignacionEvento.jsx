@@ -51,7 +51,7 @@ export default function AsignacionEvento() {
       const asignacion = datosEquipos.asignaciones.find((actual) => actual.codigoEquipo === equipo.codigo);
       return [equipo.codigo, {
         cantidadUsada: String(asignacion?.cantidadUsada ?? 0),
-        precioUnitarioAcordado: String(asignacion?.precioUnitarioAcordado ?? equipo.precioReferencialEvento),
+        precioUnitarioAcordado: String(equipo.esExterno ? (asignacion?.precioUnitarioAcordado ?? equipo.precioReferencialEvento) : 0),
       }];
     })));
   }, []);
@@ -118,7 +118,6 @@ export default function AsignacionEvento() {
   };
 
   const manejarDesasignacion = (asignacion) => {
-    if (!window.confirm(`¿Quitar a ${asignacion.nombre} del evento?`)) return;
     return ejecutar(
       () => desasignarTrabajador(codigoEvento, asignacion.rutTrabajador, asignacion.especialidad.codigo),
       `${asignacion.nombre} fue desasignado del evento.`
@@ -189,7 +188,6 @@ export default function AsignacionEvento() {
               <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-semibold">Trabajadores</h2>
-                  <p className="mt-1 text-sm text-[#f0ece4]/50">La plantilla indica la cantidad requerida; el staff elige a cada persona desde el catálogo.</p>
                 </div>
                 {requeridosPendientes && (
                   <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-xs text-amber-200">
@@ -207,7 +205,6 @@ export default function AsignacionEvento() {
                     </p>
                   </div>
                 ))}
-                {requerimientos.length === 0 && <p className="text-sm text-[#f0ece4]/50">La plantilla no define especialidades requeridas para este evento.</p>}
               </div>
 
               <h3 className="mb-3 text-sm font-semibold text-[#c9a84c]">Asignados ({asignados.length})</h3>
@@ -282,7 +279,7 @@ export default function AsignacionEvento() {
               <div className="mb-5">
                 <h2 className="text-lg font-semibold">Equipamiento</h2>
                 <p className="mt-1 text-sm text-[#f0ece4]/50">
-                  La cantidad y el precio inicial vienen del presupuesto aprobado. Las reducciones no rebajan el monto; los aumentos se agregan al saldo del segundo abono.
+                  La cantidad inicial viene del presupuesto aprobado. El equipamiento propio está incluido en la tarifa del evento; los aumentos de equipo externo pueden incrementar el saldo del segundo abono.
                 </p>
               </div>
               <div className="overflow-x-auto rounded-lg border border-white/10">
@@ -309,7 +306,10 @@ export default function AsignacionEvento() {
                             <input className={`${inputClase} w-24 text-right`} type="number" min="0" step="1" value={edicionEquipos[equipo.codigo]?.cantidadUsada ?? '0'} onChange={(event) => actualizarCampoEquipo(equipo.codigo, 'cantidadUsada', event.target.value)} />
                           </td>
                           <td className="px-3 py-3 text-right">
-                            <input className={`${inputClase} w-36 text-right`} type="number" min="0" step="1" value={edicionEquipos[equipo.codigo]?.precioUnitarioAcordado ?? '0'} onChange={(event) => actualizarCampoEquipo(equipo.codigo, 'precioUnitarioAcordado', event.target.value)} />
+                            <input className={`${inputClase} w-36 text-right`} type="number" min="0" step="1" value={edicionEquipos[equipo.codigo]?.precioUnitarioAcordado ?? '0'} disabled={!equipo.esExterno} onChange={(event) => actualizarCampoEquipo(equipo.codigo, 'precioUnitarioAcordado', event.target.value)} />
+                            {!equipo.esExterno && asignacion?.montoCobrado > 0 && (
+                              <span className="block text-xs text-[#f0ece4]/50">Cobro anterior: {formatoCLP(asignacion.montoCobrado)}</span>
+                            )}
                           </td>
                           <td className="px-3 py-3 text-right">{formatoCLP(cantidad * precio)}</td>
                         </tr>
