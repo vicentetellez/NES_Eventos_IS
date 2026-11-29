@@ -29,17 +29,13 @@ export const ETIQUETAS_CATEGORIA = {
   TRANSPORTE: 'Transporte',
   BANQUETERIA: 'Banquetería',
   DECORACION: 'Decoración',
-  OTRO: 'Otro',
+  OTRO: 'Otros',
   AJUSTE_EVENTO: 'Ajuste del evento',
 };
 
 export const CATEGORIAS_EDITABLES = [
-  'BASE_EVENTO',
-  'PERSONAL',
   'EQUIPAMIENTO',
-  'TRANSPORTE',
   'BANQUETERIA',
-  'DECORACION',
   'OTRO',
 ];
 

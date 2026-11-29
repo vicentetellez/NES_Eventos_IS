@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { avanzarEstadoEvento } from '../services/evento.service.js';
+import { avanzarEstadoEvento, fijarHorasMontaje } from '../services/evento.service.js';
 import { listarCatalogoEquipos } from '../services/equipoEvento.service.js';
 import { subirComprobante } from '../services/comprobanteAbono.service.js';
 import {
@@ -43,7 +43,7 @@ const crearLinea = (base = {}) => ({
   categoria: base.categoria ?? 'OTRO',
   descripcion: base.descripcion ?? '',
   cantidad: String(base.cantidad ?? 1),
-  precioUnitario: String(base.precioUnitario ?? 0),
+  precioUnitario: String(base.precioUnitario ?? ''),
   esArriendoTercero: Boolean(base.esArriendoTercero),
   codigoEspecialidad: base.codigoEspecialidad ?? null,
   codigoEquipo: base.codigoEquipo ?? null,
@@ -51,6 +51,13 @@ const crearLinea = (base = {}) => ({
 
 const esLineaDelSistema = (detalle) =>
   Boolean(detalle.rutTrabajador) || detalle.categoria === 'AJUSTE_EVENTO';
+
+const usaMontoTotal = (linea) =>
+  linea.categoria === 'OTRO' ||
+  (linea.categoria === 'EQUIPAMIENTO' && !linea.codigoEquipo && !linea.esArriendoTercero);
+
+const esEquipoInterno = (linea) =>
+  linea.categoria === 'EQUIPAMIENTO' && Boolean(linea.codigoEquipo) && !linea.esArriendoTercero;
 
 const aFechaInput = (fecha) =>
   `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
@@ -72,7 +79,8 @@ export default function PresupuestoEvento() {
 
   const [observacionRechazo, setObservacionRechazo] = useState('');
   const [fechaLimiteAbono, setFechaLimiteAbono] = useState('');
-  const [ajuste, setAjuste] = useState({ cantidadPersonas: '', horasEvento: '', horasMontajeDesmontaje: '' });
+  const [ajuste, setAjuste] = useState({ cantidadPersonas: '', horasEvento: '' });
+  const [horasMontaje, setHorasMontaje] = useState('0');
   const [vistaPrevia, setVistaPrevia] = useState(null);
   const [archivoComprobante, setArchivoComprobante] = useState(null);
 
@@ -90,18 +98,23 @@ export default function PresupuestoEvento() {
   const aplicarDatos = useCallback((datos) => {
     setPresupuesto(datos.presupuesto);
     setEvento(datos.evento);
+    const debeCorregirEquipoInterno = datos.evento.estado === 'COTIZANDO' &&
+      (!datos.presupuesto || ['BORRADOR', 'RECHAZADO'].includes(datos.presupuesto.estado));
     setLineas(datos.lineas
       .filter((d) => !esLineaDelSistema(d))
       .map((detalle) => crearLinea(
-        detalle.categoria === 'EQUIPAMIENTO' && !detalle.codigoEquipo
-          ? { ...detalle, cantidad: 1, precioUnitario: detalle.subtotal, esArriendoTercero: false }
+        esEquipoInterno(detalle) && debeCorregirEquipoInterno
+          ? { ...detalle, precioUnitario: 0 }
+          : usaMontoTotal(detalle)
+          ? { ...detalle, cantidad: 1, precioUnitario: detalle.subtotal }
           : detalle
       )));
-    setCambiosSinGuardar(datos.presupuesto === null);
+    setCambiosSinGuardar(datos.presupuesto === null || (
+      debeCorregirEquipoInterno && datos.lineas.some((detalle) => esEquipoInterno(detalle) && detalle.precioUnitario > 0)
+    ));
     setAjuste({
       cantidadPersonas: String(datos.evento.cantidadPersonas),
       horasEvento: String(datos.evento.horasEvento),
-      horasMontajeDesmontaje: String(datos.evento.horasMontajeDesmontaje),
     });
     setVistaPrevia(null);
   }, []);
@@ -158,7 +171,7 @@ export default function PresupuestoEvento() {
     const todas = [...subtotalesEditables, ...lineasSistema];
     const subtotal = todas.reduce((suma, linea) => suma + linea.subtotal, 0);
     const baseMargen = todas
-      .filter((linea) => linea.categoria === 'EQUIPAMIENTO' && linea.codigoEquipo && linea.esArriendoTercero)
+      .filter((linea) => ['EQUIPAMIENTO', 'OTRO', 'AJUSTE_EVENTO'].includes(linea.categoria) && linea.esArriendoTercero)
       .reduce((suma, linea) => suma + linea.subtotal, 0);
     const montoMargen = Math.round((baseMargen * PORCENTAJE_MARGEN_ARRIENDO) / 100);
     const total = subtotal + montoMargen;
@@ -169,6 +182,8 @@ export default function PresupuestoEvento() {
   const saldoPendiente = montoAbono !== null && montoAbono !== undefined ? totales.total - montoAbono : null;
 
   const estadoEvento = evento?.estado;
+  const esPagoFinal = estadoEvento === 'PENDIENTE_PAGO_FINAL';
+  const comprobanteActual = esPagoFinal ? evento?.comprobantePagoFinal : evento?.comprobante;
   const fechaHoy = aFechaInput(new Date());
   const fechaMaximaAbono = useMemo(() => {
     if (!evento?.fechaEvento) return undefined;
@@ -176,10 +191,14 @@ export default function PresupuestoEvento() {
     return aFechaInput(new Date(anio, mes - 1, dia - 1));
   }, [evento]);
   const estadoPresupuesto = presupuesto?.estado;
+  const requiereFijarHoras = Boolean(
+    evento && estadoEvento === 'COTIZANDO' && !presupuesto &&
+    evento.recintoDelCliente && !evento.horasMontajeDefinidas
+  );
   const eventoEditable = ESTADOS_EVENTO_EDITABLES.includes(estadoEvento);
   const puedeEditar = Boolean(
     evento &&
-      eventoEditable &&
+      eventoEditable && !requiereFijarHoras &&
       estadoPresupuesto !== 'PENDIENTE_VALIDACION' &&
       (presupuesto || estadoEvento === 'COTIZANDO')
   );
@@ -207,6 +226,17 @@ export default function PresupuestoEvento() {
     setCambiosSinGuardar(true);
   };
 
+  const stockDisponible = (linea) => {
+    if (estadoEvento !== 'COTIZANDO' || linea.categoria !== 'EQUIPAMIENTO' || !linea.codigoEquipo) return null;
+    return catalogoEquipos.find((equipo) => equipo.codigo === linea.codigoEquipo)?.disponible ?? null;
+  };
+
+  const esEquipoConCobroAnterior = (linea) =>
+    evento?.montoAbono != null && esEquipoInterno(linea) &&
+    presupuesto?.detalles.some((detalle) =>
+      detalle.categoria === 'EQUIPAMIENTO' && detalle.codigoEquipo === linea.codigoEquipo && detalle.precioUnitario > 0
+    );
+
   const agregarLinea = () => {
     setLineas((actuales) => [...actuales, crearLinea()]);
     setCambiosSinGuardar(true);
@@ -226,14 +256,13 @@ export default function PresupuestoEvento() {
     }
 
     return lineas.map((linea, indice) => {
-      const esEquipoManual = linea.categoria === 'EQUIPAMIENTO' && !linea.codigoEquipo;
-      const cantidad = esEquipoManual ? 1 : Number(linea.cantidad);
+      const cantidad = usaMontoTotal(linea) ? 1 : Number(linea.cantidad);
       const precioUnitario = Number(linea.precioUnitario);
       if (!linea.descripcion.trim()) throw new Error(`La línea ${indice + 1} necesita una descripción.`);
       if (!Number.isInteger(cantidad) || cantidad <= 0) {
         throw new Error(`La cantidad de la línea ${indice + 1} debe ser un entero mayor que cero.`);
       }
-      if (!Number.isInteger(precioUnitario) || precioUnitario < 0) {
+      if (linea.precioUnitario.trim() === '' || !Number.isInteger(precioUnitario) || precioUnitario < 0) {
         throw new Error(`El precio de la línea ${indice + 1} debe ser un entero igual o mayor que cero.`);
       }
       return {
@@ -241,8 +270,8 @@ export default function PresupuestoEvento() {
         descripcion: linea.descripcion.trim(),
         cantidad,
         precioUnitario,
-        ...(linea.categoria === 'EQUIPAMIENTO'
-          ? { esArriendoTercero: esEquipoManual ? false : linea.esArriendoTercero }
+        ...(['EQUIPAMIENTO', 'OTRO'].includes(linea.categoria)
+          ? { esArriendoTercero: linea.esArriendoTercero }
           : {}),
         ...(linea.codigoEspecialidad ? { codigoEspecialidad: linea.codigoEspecialidad } : {}),
         ...(linea.categoria === 'EQUIPAMIENTO' && linea.codigoEquipo ? { codigoEquipo: linea.codigoEquipo } : {}),
@@ -267,6 +296,10 @@ export default function PresupuestoEvento() {
 
   const guardar = async () => {
     const detalles = construirDetalles();
+    if (estadoEvento === 'COTIZANDO') {
+      const { equipos } = await listarCatalogoEquipos(codigoEvento);
+      setCatalogoEquipos(equipos);
+    }
     if (!presupuesto) {
       await crearPresupuesto(codigoEvento, detalles);
     } else {
@@ -275,6 +308,15 @@ export default function PresupuestoEvento() {
   };
 
   const manejarGuardar = () => ejecutarAccion(guardar, 'Presupuesto guardado correctamente.');
+
+  const manejarFijarHoras = () => {
+    const horas = Number(horasMontaje);
+    if (horasMontaje.trim() === '' || !Number.isInteger(horas) || horas < 0 || horas > 1000) {
+      setError('Las horas de montaje/desmontaje deben ser un número entero entre 0 y 1000.');
+      return;
+    }
+    return ejecutarAccion(() => fijarHorasMontaje(codigoEvento, horas), 'Horas de montaje/desmontaje establecidas.');
+  };
 
   const manejarEnviarValidacion = () =>
     ejecutarAccion(async () => {
@@ -285,6 +327,10 @@ export default function PresupuestoEvento() {
   const manejarDescargarPdf = () => ejecutarAccion(() => descargarPdfSegundoAbono(codigoEvento), 'PDF del segundo abono descargado.');
 
   const manejarSubirComprobante = () => {
+    if (esPagoFinal && cambiosSinGuardar) {
+      setError('Guarda los cambios del presupuesto antes de enviar el comprobante.');
+      return;
+    }
     if (!archivoComprobante) {
       setError('Selecciona un comprobante PNG o PDF.');
       return;
@@ -294,7 +340,7 @@ export default function PresupuestoEvento() {
       return;
     }
     ejecutarAccion(async () => {
-      await subirComprobante(codigoEvento, archivoComprobante);
+      await subirComprobante(codigoEvento, archivoComprobante, esPagoFinal);
       setArchivoComprobante(null);
     }, 'Comprobante enviado para revisión del gerente.');
   };
@@ -320,7 +366,7 @@ export default function PresupuestoEvento() {
 
   const cambiosDeAjuste = () => {
     const cambios = {};
-    ['cantidadPersonas', 'horasEvento', 'horasMontajeDesmontaje'].forEach((campo) => {
+    ['cantidadPersonas', ...(estadoEvento === 'ORGANIZANDO' ? ['horasEvento'] : [])].forEach((campo) => {
       const valor = Number(ajuste[campo]);
       if (valor !== evento[campo]) cambios[campo] = valor;
     });
@@ -435,14 +481,37 @@ export default function PresupuestoEvento() {
           <p>Creada por: {presupuesto?.creador?.nombre ?? 'No registrado'}</p>
         </section>
 
-        {estadoEvento === 'PENDIENTE_PAGO_ABONO' && (
+        {requiereFijarHoras && (
+          <section className="mb-6 rounded-xl border border-[#c9a84c]/30 bg-[#131622] p-5">
+            <h2 className="text-lg font-semibold">Horas de montaje/desmontaje</h2>
+            <p className="mt-1 text-sm text-[#f0ece4]/60">
+              Para el recinto del cliente, establece estas horas antes de crear el presupuesto. Solo se pueden fijar una vez.
+            </p>
+            <div className="mt-4 flex flex-wrap items-end gap-3">
+              <label className="grid gap-2 text-xs font-medium text-[#f0ece4]/65">
+                Horas de montaje/desmontaje
+                <input type="number" min="0" max="1000" step="1" value={horasMontaje}
+                  onChange={(e) => setHorasMontaje(e.target.value)} disabled={procesando} className={inputClase} />
+              </label>
+              <button type="button" className={botonPrimario} disabled={procesando} onClick={manejarFijarHoras}>
+                Establecer horas
+              </button>
+            </div>
+          </section>
+        )}
+
+        {['PENDIENTE_PAGO_ABONO', 'PENDIENTE_PAGO_FINAL'].includes(estadoEvento) && (
           <section className="mb-6 rounded-xl border border-white/10 bg-[#131622] p-5 text-sm text-[#f0ece4]/70">
-            <h2 className="mb-2 text-lg font-semibold text-[#f0ece4]">Comprobante del primer abono</h2>
-            {evento.comprobante?.estado === 'PENDIENTE' && <p>Comprobante enviado; pendiente de revisión del gerente.</p>}
-            {evento.comprobante?.estado === 'RECHAZADO' && (
-              <p className="text-red-300">Rechazado: {evento.comprobante.observacion}</p>
+            <h2 className="mb-2 text-lg font-semibold text-[#f0ece4]">Comprobante del {esPagoFinal ? 'pago final' : 'primer abono'}</h2>
+            {esPagoFinal && presupuesto?.saldoPendiente != null && <p>Saldo pendiente: {formatoCLP(presupuesto.saldoPendiente)}</p>}
+            {comprobanteActual?.estado === 'PENDIENTE' && (
+              <p>Comprobante enviado; pendiente de revisión del gerente.{esPagoFinal && ' Mientras tanto, no se permiten cambios que modifiquen el saldo.'}</p>
             )}
-            {['STAFF', 'GERENTE'].includes(user?.rol) && (!evento.comprobante || evento.comprobante.estado === 'RECHAZADO') && (
+            {comprobanteActual?.estado === 'RECHAZADO' && (
+              <p className="text-red-300">Rechazado: {comprobanteActual.observacion}</p>
+            )}
+            {esPagoFinal && cambiosSinGuardar && <p>Guarda los cambios del presupuesto antes de enviar el comprobante.</p>}
+            {['STAFF', 'GERENTE'].includes(user?.rol) && (!comprobanteActual || comprobanteActual.estado === 'RECHAZADO') && (
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <label className={`${botonSecundario} inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-[#c9a84c]`}>
                   Adjuntar archivo
@@ -454,7 +523,7 @@ export default function PresupuestoEvento() {
                     className="sr-only"
                   />
                 </label>
-                <button type="button" className={botonPrimario} disabled={procesando || !archivoComprobante} onClick={manejarSubirComprobante}>
+                <button type="button" className={botonPrimario} disabled={procesando || !archivoComprobante || (esPagoFinal && cambiosSinGuardar)} onClick={manejarSubirComprobante}>
                   Enviar comprobante
                 </button>
                 {archivoComprobante && <span>{archivoComprobante.name}</span>}
@@ -490,11 +559,6 @@ export default function PresupuestoEvento() {
             Este evento no está en cotización, por lo que no se puede crear un presupuesto.
           </div>
         )}
-        {!presupuesto && estadoEvento === 'COTIZANDO' && (
-          <div className="mb-5 rounded-lg border border-[#c9a84c]/25 bg-[#c9a84c]/10 px-4 py-3 text-sm text-[#f0ece4]/75" role="status">
-            Plantilla cargada según el tipo de evento. Ajusta las líneas necesarias y guarda para crear el presupuesto.
-          </div>
-        )}
 
         <section className="mb-8 rounded-xl border border-white/10 bg-[#131622] p-5">
           <div className="mb-4 flex items-center justify-between gap-3">
@@ -514,8 +578,8 @@ export default function PresupuestoEvento() {
                   <th className="px-2 py-3 font-medium">Descripción</th>
                   <th className="w-24 px-2 py-3 font-medium">Cantidad</th>
                   <th className="w-36 px-2 py-3 font-medium">P. unitario / monto total</th>
-                  <th className="px-2 py-3 text-center font-medium" title="Equipo arrendado a terceros (+20% de margen)">
-                    Arriendo
+                  <th className="px-2 py-3 text-center font-medium" title="Costo externo (+20% de margen)">
+                    Externo
                   </th>
                   <th className="px-2 py-3 text-right font-medium">Subtotal</th>
                   {puedeEditar && <th className="w-10" />}
@@ -535,15 +599,37 @@ export default function PresupuestoEvento() {
                       <select
                         value={linea.categoria}
                         disabled={!puedeEditar}
-                        onChange={(e) =>
-                          actualizarLinea(linea._id, {
-                            categoria: e.target.value,
-                            esArriendoTercero: e.target.value === 'EQUIPAMIENTO' ? linea.esArriendoTercero : false,
-                            codigoEquipo: e.target.value === 'EQUIPAMIENTO' ? linea.codigoEquipo : null,
-                          })
-                        }
+                        onChange={(e) => {
+                          const categoria = e.target.value;
+                          actualizarLinea(linea._id, categoria === 'OTRO'
+                            ? {
+                                categoria,
+                                descripcion: '',
+                                cantidad: '1',
+                                precioUnitario: '',
+                                esArriendoTercero: false,
+                                codigoEquipo: null,
+                                codigoEspecialidad: null,
+                              }
+                            : categoria === 'EQUIPAMIENTO' ? {
+                                categoria,
+                                esArriendoTercero: true,
+                                codigoEquipo: null,
+                                codigoEspecialidad: null,
+                              } : {
+                                categoria,
+                                esArriendoTercero: false,
+                                codigoEquipo: null,
+                                codigoEspecialidad: null,
+                              });
+                        }}
                         className={inputClase}
                       >
+                        {!CATEGORIAS_EDITABLES.includes(linea.categoria) && (
+                          <option value={linea.categoria} disabled>
+                            {ETIQUETAS_CATEGORIA[linea.categoria] ?? linea.categoria}
+                          </option>
+                        )}
                         {CATEGORIAS_EDITABLES.map((categoria) => (
                           <option key={categoria} value={categoria}>
                             {ETIQUETAS_CATEGORIA[categoria]}
@@ -556,7 +642,7 @@ export default function PresupuestoEvento() {
                         <input
                           type="text"
                           value={linea.descripcion}
-                          disabled={!puedeEditar}
+                          disabled={!puedeEditar || esEquipoConCobroAnterior(linea)}
                           maxLength={500}
                           onChange={(e) => actualizarLinea(linea._id, { descripcion: e.target.value })}
                           className={inputClase}
@@ -564,17 +650,16 @@ export default function PresupuestoEvento() {
                         />
                         {linea.categoria === 'EQUIPAMIENTO' && (
                           <select
-                            value={linea.codigoEquipo ?? ''}
-                            disabled={!puedeEditar}
+                            value={linea.codigoEquipo ?? (linea.esArriendoTercero ? 'externo' : 'anterior')}
+                            disabled={!puedeEditar || esEquipoConCobroAnterior(linea)}
                             onChange={(e) => {
-                              const codigoEquipo = Number(e.target.value) || null;
+                              const codigoEquipo = e.target.value === 'externo' ? null : Number(e.target.value);
                               const equipo = catalogoEquipos.find((item) => item.codigo === codigoEquipo);
                               const horas = (evento?.horasEvento ?? 0) + (evento?.horasMontajeDesmontaje ?? 0);
-                              const montoActual = (Number(linea.cantidad) || 0) * (Number(linea.precioUnitario) || 0);
                               actualizarLinea(linea._id, {
                                 codigoEquipo,
-                                esArriendoTercero: Boolean(equipo?.esExterno),
-                                ...(!codigoEquipo ? { cantidad: '1', precioUnitario: String(montoActual) } : {}),
+                                esArriendoTercero: codigoEquipo === null || Boolean(equipo?.esExterno),
+                                ...(equipo && !equipo.esExterno ? { precioUnitario: '0' } : {}),
                                 ...(!linea.descripcion.trim() && equipo ? { descripcion: equipo.nombre } : {}),
                                 ...(Number(linea.precioUnitario) === 0 && equipo?.esExterno
                                   ? { precioUnitario: String((equipo.arriendoHoraReferencial ?? 0) * horas) }
@@ -583,18 +668,28 @@ export default function PresupuestoEvento() {
                             }}
                             className={inputClase}
                           >
-                            <option value="">Extra manual · no reserva inventario</option>
+                            {!linea.codigoEquipo && !linea.esArriendoTercero && (
+                              <option value="anterior" disabled>Extra anterior · sin arriendo</option>
+                            )}
+                            <option value="externo">Equipamiento externo</option>
                             {catalogoEquipos.map((equipo) => (
                               <option key={equipo.codigo} value={equipo.codigo}>
-                                {equipo.nombre}{equipo.esExterno ? ' · arriendo externo' : ' · propio'}
+                                {equipo.nombre}{equipo.esExterno
+                                  ? ' · arriendo externo'
+                                  : equipo.disponible === null
+                                    ? ' · propio · stock no definido'
+                                    : ` · propio · ${equipo.disponible} disponibles`}
                               </option>
                             ))}
                           </select>
                         )}
-                        {linea.categoria === 'EQUIPAMIENTO' && !linea.codigoEquipo && (
+                        {linea.categoria === 'EQUIPAMIENTO' && !linea.codigoEquipo && !linea.esArriendoTercero && (
                           <span className="text-xs text-[#f0ece4]/45">
-                            Ingresa el monto total a cobrar. Este extra no reserva stock ni aplica margen de arriendo.
+                            Extra anterior sin margen. Selecciona equipamiento externo para aplicar el margen.
                           </span>
+                        )}
+                        {esEquipoConCobroAnterior(linea) && (
+                          <span className="text-xs text-[#f0ece4]/50">Cobro anterior conservado; ajusta la cantidad en Personal y equipos.</span>
                         )}
                       </div>
                     </td>
@@ -602,12 +697,18 @@ export default function PresupuestoEvento() {
                       <input
                         type="number"
                         min={1}
+                        max={stockDisponible(linea) ?? undefined}
                         step={1}
-                        value={linea.categoria === 'EQUIPAMIENTO' && !linea.codigoEquipo ? '1' : linea.cantidad}
-                        disabled={!puedeEditar || (linea.categoria === 'EQUIPAMIENTO' && !linea.codigoEquipo)}
+                        value={usaMontoTotal(linea) ? '1' : linea.cantidad}
+                        disabled={!puedeEditar || usaMontoTotal(linea) || esEquipoConCobroAnterior(linea)}
                         onChange={(e) => actualizarLinea(linea._id, { cantidad: e.target.value })}
                         className={inputClase}
                       />
+                      {stockDisponible(linea) !== null && Number(linea.cantidad) > stockDisponible(linea) && (
+                        <p className="mt-1 text-xs text-red-300" role="alert">
+                          Stock insuficiente.
+                        </p>
+                      )}
                     </td>
                     <td className="px-2 py-2">
                       <input
@@ -615,24 +716,24 @@ export default function PresupuestoEvento() {
                         min={0}
                         step={1}
                         value={linea.precioUnitario}
-                        disabled={!puedeEditar}
+                        disabled={!puedeEditar || esEquipoInterno(linea)}
                         onChange={(e) => actualizarLinea(linea._id, {
                           precioUnitario: e.target.value,
-                          ...(linea.categoria === 'EQUIPAMIENTO' && !linea.codigoEquipo ? { cantidad: '1' } : {}),
+                          ...(usaMontoTotal(linea) ? { cantidad: '1' } : {}),
                         })}
                         className={inputClase}
-                        placeholder={linea.categoria === 'EQUIPAMIENTO' && !linea.codigoEquipo ? 'Monto total' : 'Precio unitario'}
-                        aria-label={linea.categoria === 'EQUIPAMIENTO' && !linea.codigoEquipo ? 'Monto total a cobrar' : 'Precio unitario'}
+                        placeholder={usaMontoTotal(linea) ? 'Monto total' : 'Precio unitario'}
+                        aria-label={usaMontoTotal(linea) ? 'Costo total' : 'Precio unitario'}
                       />
                     </td>
                     <td className="px-2 py-2 text-center">
                       <input
                         type="checkbox"
                         checked={linea.esArriendoTercero}
-                        disabled={!puedeEditar || linea.categoria !== 'EQUIPAMIENTO' || !linea.codigoEquipo}
+                        disabled={!puedeEditar || linea.categoria !== 'OTRO'}
                         onChange={(e) => actualizarLinea(linea._id, { esArriendoTercero: e.target.checked })}
                         className="mt-3 h-4 w-4 accent-[#c9a84c]"
-                        aria-label="Equipo arrendado a terceros del catálogo"
+                        aria-label={linea.categoria === 'OTRO' ? 'Costo externo' : 'Equipo arrendado a terceros'}
                       />
                     </td>
                     <td className="px-2 py-2 pt-4 text-right">
@@ -643,7 +744,8 @@ export default function PresupuestoEvento() {
                         <button
                           type="button"
                           onClick={() => quitarLinea(linea._id)}
-                          className="h-10 w-8 text-lg text-[#f0ece4]/50 transition hover:text-red-300"
+                          disabled={esEquipoConCobroAnterior(linea)}
+                          className="h-10 w-8 text-lg text-[#f0ece4]/50 transition hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
                           aria-label="Quitar línea"
                         >
                           ×
@@ -686,7 +788,7 @@ export default function PresupuestoEvento() {
               <dd>{formatoCLP(totales.subtotal)}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-[#f0ece4]/50">Margen arriendos ({PORCENTAJE_MARGEN_ARRIENDO}%)</dt>
+              <dt className="text-[#f0ece4]/50">Margen costos externos ({PORCENTAJE_MARGEN_ARRIENDO}%)</dt>
               <dd>{formatoCLP(totales.montoMargen)}</dd>
             </div>
             <div className="flex justify-between border-t border-white/10 pt-2 text-base font-semibold">
@@ -706,11 +808,6 @@ export default function PresupuestoEvento() {
               </div>
             )}
           </dl>
-          {cambiosSinGuardar && puedeEditar && (
-            <p className="mt-3 text-right text-xs text-[#f0ece4]/50">
-              Los totales son una estimación hasta guardar los cambios.
-            </p>
-          )}
         </section>
 
         {(puedeEditar || puedeEnviarValidacion || puedeDescargarPdf) && (
@@ -746,7 +843,7 @@ export default function PresupuestoEvento() {
               Revisa el detalle y valida el presupuesto, o recházalo indicando el motivo.
             </p>
             <label className="grid gap-2 text-xs font-medium text-[#f0ece4]/65">
-              Motivo del rechazo (obligatorio para rechazar)
+              Motivo del rechazo (mínimo 20 caracteres)
               <textarea
                 rows={3}
                 maxLength={1000}
@@ -755,11 +852,6 @@ export default function PresupuestoEvento() {
                 className="w-full rounded-lg border border-white/10 bg-[#0a0c10] px-3 py-2 text-sm text-[#f0ece4] outline-none focus:border-[#c9a84c]"
               />
             </label>
-            {observacionRechazo.trim().length < 100 && (
-              <p className="mt-2 text-sm text-red-300">
-                Falta {100 - observacionRechazo.trim().length} minimo de caracteres.
-              </p>
-            )}
             <div className="mt-4 flex flex-wrap gap-3">
               <button type="button" className={botonPrimario} onClick={manejarValidar} disabled={procesando}>
                 Validar presupuesto
@@ -768,7 +860,7 @@ export default function PresupuestoEvento() {
                 type="button"
                 className="h-10 rounded-lg border border-red-400/40 px-5 text-xs font-semibold text-red-300 transition hover:bg-red-400/10 disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={manejarRechazar}
-                disabled={procesando || observacionRechazo.trim().length < 100}
+                disabled={procesando || observacionRechazo.trim().length < 20}
               >
                 Rechazar
               </button>
@@ -780,8 +872,7 @@ export default function PresupuestoEvento() {
           <section className="mb-8 rounded-xl border border-white/10 bg-[#131622] p-5">
             <h2 className="mb-1 text-lg font-semibold">Solicitar el primer abono</h2>
             <p className="mb-4 text-sm text-[#f0ece4]/50">
-              Presupuesto validado. Al continuar queda congelado y se fija el primer abono en{' '}
-              <strong className="text-[#c9a84c]">{formatoCLP(presupuesto.primerAbono)}</strong>.
+        
             </p>
             <div className="flex flex-wrap items-end gap-3">
               <label className="grid gap-2 text-xs font-medium text-[#f0ece4]/65">
@@ -811,14 +902,13 @@ export default function PresupuestoEvento() {
           <section className="mb-8 rounded-xl border border-white/10 bg-[#131622] p-5">
             <h2 className="mb-1 text-lg font-semibold">Cambios del cliente tras el primer abono</h2>
             <p className="mb-4 text-sm text-[#f0ece4]/50">
-              Solo se pueden aumentar los invitados y las horas. La diferencia se suma al presupuesto y se cobra en el
-              segundo abono, sin nueva validación del gerente.
+              Solo se pueden aumentar los invitados{estadoEvento === 'ORGANIZANDO' ? ' y las horas de duración' : ''}.
+              La diferencia se suma al presupuesto y se cobra en el segundo abono, sin nueva validación del gerente.
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               {[
                 { campo: 'cantidadPersonas', etiqueta: 'Invitados' },
-                { campo: 'horasEvento', etiqueta: 'Horas del evento' },
-                { campo: 'horasMontajeDesmontaje', etiqueta: 'Horas de montaje/desmontaje' },
+                ...(estadoEvento === 'ORGANIZANDO' ? [{ campo: 'horasEvento', etiqueta: 'Horas del evento' }] : []),
               ].map(({ campo, etiqueta }) => (
                 <label key={campo} className="grid gap-2 text-xs font-medium text-[#f0ece4]/65">
                   {etiqueta} (actual: {evento[campo]})
