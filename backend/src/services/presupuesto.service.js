@@ -1,5 +1,7 @@
 import prisma from '../config/prisma.js';
 import { AppError } from '../helpers/responses.js';
+import { PAGO_FINAL, PRIMER_ABONO } from './comprobanteAbono.service.js';
+import { validarStockEquiposPresupuestados } from './equipoEvento.service.js';
 import {
     CATEGORIA_AJUSTE_EVENTO,
     PORCENTAJE_MARGEN_ARRIENDO,
@@ -77,7 +79,7 @@ async function obtenerPresupuestoDeEventoOError(codigoEvento, cliente = prisma) 
             usuarioCreador: { include: { persona: true } },
             evento: { include: {
                 cliente: { include: { persona: true } },
-                comprobanteAbono: { select: { estado: true, observacion: true, fechaCarga: true, fechaRevision: true } }
+                comprobantesAbono: { select: { etapa: true, estado: true, observacion: true, fechaCarga: true, fechaRevision: true } }
             } }
         }
     });
@@ -95,6 +97,8 @@ function resumirEvento(evento) {
         fechaEvento: evento.fechaEvento,
         horasEvento: evento.horasEvento,
         horasMontajeDesmontaje: evento.horasMontajeDesmontaje ?? 0,
+        horasMontajeDefinidas: evento.horasMontajeDesmontaje !== null,
+        recintoDelCliente: evento.codigoCentroEvento === null,
         cantidadPersonas: evento.cantidadPersonas,
         fechaLimiteAbono: evento.fechaLimiteAbono ?? null,
         montoAbono: evento.montoAbono ?? null,
@@ -105,7 +109,8 @@ function resumirEvento(evento) {
             telefono: evento.cliente.persona.telefono,
             email: evento.cliente.persona.email
         } : null,
-        comprobante: evento.comprobanteAbono ?? null
+        comprobante: evento.comprobantesAbono?.find(({ etapa }) => etapa === PRIMER_ABONO) ?? null,
+        comprobantePagoFinal: evento.comprobantesAbono?.find(({ etapa }) => etapa === PAGO_FINAL) ?? null
     };
 }
 
@@ -114,7 +119,7 @@ export async function listarPresupuestos(estado) {
         where: estado ? { estado } : undefined,
         include: { evento: { include: {
             cliente: { include: { persona: true } },
-            comprobanteAbono: { select: { estado: true, observacion: true, fechaCarga: true, fechaRevision: true } }
+            comprobantesAbono: { select: { etapa: true, estado: true, observacion: true, fechaCarga: true, fechaRevision: true } }
         } } },
         orderBy: { codigo: 'desc' }
     });
@@ -137,6 +142,16 @@ export async function recalcularTotalPresupuesto(cliente, codigoPresupuesto, dat
     });
     const { total } = await ejecutarCalculo(() => calcularTotales(presupuesto.detalles));
 
+    if (total !== presupuesto.total) {
+        const comprobante = await cliente.comprobanteAbono.findUnique({
+            where: { codigoEvento_etapa: { codigoEvento: presupuesto.codigoEvento, etapa: PAGO_FINAL } },
+            select: { estado: true }
+        });
+        if (comprobante?.estado === 'PENDIENTE') {
+            throw new AppError('No se puede cambiar el saldo mientras el comprobante del pago final está pendiente de revisión', 409);
+        }
+    }
+
     return cliente.presupuesto.update({
         where: { codigo: codigoPresupuesto },
         data: { ...datosExtra, total },
@@ -155,7 +170,7 @@ export async function obtenerPrecargaPresupuesto(codigoEvento, cantidadPersonasS
             },
             banqueterias: { include: { banqueteria: true } },
             cliente: { include: { persona: true } },
-            comprobanteAbono: { select: { estado: true, observacion: true, fechaCarga: true, fechaRevision: true } }
+            comprobantesAbono: { select: { etapa: true, estado: true, observacion: true, fechaCarga: true, fechaRevision: true } }
         }
     });
 
@@ -239,6 +254,12 @@ export async function ajustarEventoYPresupuesto(codigoEvento, cambios) {
         if (existente.estado === 'PENDIENTE_VALIDACION') {
             throw new AppError('El presupuesto está pendiente de validación del gerente y no se puede modificar', 409);
         }
+        if (cambios.horasMontajeDesmontaje !== undefined) {
+            throw new AppError('Las horas de montaje/desmontaje no se pueden modificar', 409);
+        }
+        if (cambios.horasEvento !== undefined && existente.evento.estado !== 'ORGANIZANDO') {
+            throw new AppError('La duración del evento solo se puede ajustar durante ORGANIZANDO', 409);
+        }
 
         const evento = await tx.evento.findUnique({
             where: { codigo: codigoEvento },
@@ -311,11 +332,11 @@ export async function ajustarEventoYPresupuesto(codigoEvento, cambios) {
     });
 }
 
-async function calcularDetallesConEquipo(cliente, detalles) {
+async function calcularDetallesConEquipo(cliente, detalles, anteriores = []) {
     const codigosEquipo = [...new Set(
-        detalles.map(({ codigoEquipo }) => codigoEquipo).filter((codigo) => codigo !== undefined)
+        detalles.map(({ codigoEquipo }) => codigoEquipo).filter((codigo) => codigo != null)
     )];
-    const totalLineasConEquipo = detalles.filter(({ codigoEquipo }) => codigoEquipo !== undefined).length;
+    const totalLineasConEquipo = detalles.filter(({ codigoEquipo }) => codigoEquipo != null).length;
     if (codigosEquipo.length !== totalLineasConEquipo) {
         throw new AppError('Un equipo del catálogo no puede repetirse en varias líneas', 422);
     }
@@ -333,19 +354,28 @@ async function calcularDetallesConEquipo(cliente, detalles) {
         }
     }
 
+    const anterioresPorEquipo = new Map(anteriores
+        .filter((detalle) => detalle.categoria === 'EQUIPAMIENTO' && detalle.codigoEquipo !== null && detalle.precioUnitario > 0)
+        .map((detalle) => [detalle.codigoEquipo, detalle]));
+
     return ejecutarCalculo(() => detalles.map((detalle) => {
         const equipo = equiposPorCodigo.get(detalle.codigoEquipo);
+        const anterior = anterioresPorEquipo.get(detalle.codigoEquipo);
+        if (equipo && !equipo.esExterno && detalle.precioUnitario !== 0 &&
+            (!anterior || detalle.precioUnitario !== anterior.precioUnitario || detalle.cantidad !== anterior.cantidad)) {
+            throw new TypeError('El equipamiento interno está incluido en la tarifa del evento y no tiene precio adicional');
+        }
         return crearDetalle({
             ...detalle,
             ...(detalle.categoria === 'EQUIPAMIENTO'
-                ? { esArriendoTercero: equipo ? equipo.esExterno : false }
+                ? { esArriendoTercero: equipo ? equipo.esExterno : Boolean(detalle.esArriendoTercero) }
                 : {})
         });
     }));
 }
 
-export async function crearPresupuesto(codigoEvento, { detalles }, rutUsuario) {
-    const evento = await prisma.evento.findUnique({
+export async function crearPresupuesto(codigoEvento, { detalles }, rutUsuario, cliente = prisma) {
+    const evento = await cliente.evento.findUnique({
         where: { codigo: codigoEvento },
         include: { tipoEvento: true, presupuesto: true }
     });
@@ -359,11 +389,15 @@ export async function crearPresupuesto(codigoEvento, { detalles }, rutUsuario) {
     if (evento.estado !== 'COTIZANDO') {
         throw new AppError('El presupuesto solo se puede crear mientras el evento está en COTIZANDO', 409);
     }
+    if (evento.horasMontajeDesmontaje === null) {
+        throw new AppError('Se deben establecer las horas de montaje/desmontaje antes de crear el presupuesto', 409);
+    }
 
-    const detallesCalculados = await calcularDetallesConEquipo(prisma, detalles);
+    const detallesCalculados = await calcularDetallesConEquipo(cliente, detalles);
+    await validarStockEquiposPresupuestados(cliente, evento, detallesCalculados);
     const { total } = await ejecutarCalculo(() => calcularTotales(detallesCalculados));
 
-    const presupuesto = await prisma.presupuesto.create({
+    const presupuesto = await cliente.presupuesto.create({
         data: {
             estado: 'BORRADOR',
             tarifaHoraBase: evento.tipoEvento?.tarifaHoraBaseReferencial ?? 0,
@@ -378,8 +412,8 @@ export async function crearPresupuesto(codigoEvento, { detalles }, rutUsuario) {
     return { presupuesto: formatearPresupuesto(presupuesto, evento) };
 }
 
-export async function actualizarPresupuesto(codigoEvento, { detalles }) {
-    return prisma.$transaction(async (tx) => {
+export async function actualizarPresupuesto(codigoEvento, { detalles }, cliente = prisma) {
+    return cliente.$transaction(async (tx) => {
         const existente = await obtenerPresupuestoDeEventoOError(codigoEvento, tx);
 
         if (!ESTADOS_EVENTO_EDITABLES.includes(existente.evento.estado)) {
@@ -390,7 +424,27 @@ export async function actualizarPresupuesto(codigoEvento, { detalles }) {
         }
 
         if (detalles !== undefined) {
-            const detallesCalculados = await calcularDetallesConEquipo(tx, detalles);
+            const anterioresPagados = existente.evento.montoAbono != null ? existente.detalles : [];
+            const equiposCobrados = await tx.equipo.findMany({
+                where: {
+                    esExterno: false,
+                    codigo: { in: anterioresPagados
+                        .filter((detalle) => detalle.categoria === 'EQUIPAMIENTO' && detalle.codigoEquipo !== null && detalle.precioUnitario > 0)
+                        .map((detalle) => detalle.codigoEquipo) }
+                },
+                select: { codigo: true, nombre: true }
+            });
+            for (const equipo of equiposCobrados) {
+                const anterior = anterioresPagados.find((detalle) => detalle.categoria === 'EQUIPAMIENTO' && detalle.codigoEquipo === equipo.codigo);
+                const nuevo = detalles.find((detalle) => detalle.categoria === 'EQUIPAMIENTO' && detalle.codigoEquipo === equipo.codigo);
+                if (!nuevo || nuevo.cantidad !== anterior.cantidad || nuevo.precioUnitario !== anterior.precioUnitario) {
+                    throw new AppError(`No se puede modificar el cobro anterior del equipo interno ${equipo.nombre}`, 409);
+                }
+            }
+            const detallesCalculados = await calcularDetallesConEquipo(tx, detalles, anterioresPagados);
+            if (existente.evento.estado === 'COTIZANDO') {
+                await validarStockEquiposPresupuestados(tx, existente.evento, detallesCalculados);
+            }
             await tx.detallePresupuesto.deleteMany({
                 where: {
                     codigoPresupuesto: existente.codigo,
@@ -434,6 +488,8 @@ export async function enviarPresupuestoAValidacion(codigoEvento) {
     if (presupuesto.detalles.length === 0) {
         throw new AppError('El presupuesto no tiene líneas de detalle', 422);
     }
+    await calcularDetallesConEquipo(prisma, presupuesto.detalles.filter((detalle) => detalle.categoria === 'EQUIPAMIENTO'));
+    await validarStockEquiposPresupuestados(prisma, presupuesto.evento, presupuesto.detalles);
     return cambiarEstadoPresupuesto(
         codigoEvento,
         ['BORRADOR', 'RECHAZADO'],

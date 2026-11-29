@@ -67,7 +67,7 @@ function dibujarPdf(doc, { presupuesto, evento }) {
     doc.moveDown(1);
 
     let y = doc.y;
-    y = filaDetalle(doc, y, { descripcion: 'Descripción', cantidad: 'Cant.', precio: 'P. unitario', subtotal: 'Subtotal' }, { negrita: true, color: COLOR_ACENTO });
+    y = filaDetalle(doc, y, { descripcion: 'Descripción', cantidad: 'Cant.', precio: 'Precio', subtotal: 'Subtotal' }, { negrita: true, color: COLOR_ACENTO });
     doc.moveTo(MARGEN, y - 2).lineTo(545, y - 2).strokeColor(COLOR_ACENTO).lineWidth(0.8).stroke();
     y += 2;
 
@@ -97,7 +97,7 @@ function dibujarPdf(doc, { presupuesto, evento }) {
 
     const resumen = [
         ['Subtotal', formatoCLP(presupuesto.subtotal)],
-        [`Margen por arriendo a terceros (${presupuesto.porcentajeMargenArriendo}%)`, formatoCLP(presupuesto.montoMargen)],
+        [`Margen por costos externos (${presupuesto.porcentajeMargenArriendo}%)`, formatoCLP(presupuesto.montoMargen)],
         ['Total del evento', formatoCLP(presupuesto.total)],
         ['Primer abono pagado', `- ${formatoCLP(evento.montoAbono)}`]
     ];
