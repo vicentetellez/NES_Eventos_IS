@@ -7,9 +7,12 @@ import { formatoCLP, formatoFecha, numeroEvento } from '../utils/presupuesto.js'
 
 export default function ValidacionPresupuestos() {
   const [presupuestos, setPresupuestos] = useState([]);
-  const [eventosPorOrganizar, setEventosPorOrganizar] = useState([]);
+  const [eventosPendientesPago, setEventosPendientesPago] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [confirmando, setConfirmando] = useState(null);
+  const [eventoRechazo, setEventoRechazo] = useState(null);
+  const [motivoRechazo, setMotivoRechazo] = useState('');
+  const [errorRechazo, setErrorRechazo] = useState('');
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
 
@@ -20,8 +23,8 @@ export default function ValidacionPresupuestos() {
     ]);
     return {
       pendientes: pendientes.presupuestos,
-      porOrganizar: validados.presupuestos.filter(
-        (presupuesto) => presupuesto.evento.estado === 'PENDIENTE_PAGO_ABONO'
+      pendientesPago: validados.presupuestos.filter(
+        (presupuesto) => ['PENDIENTE_PAGO_ABONO', 'PENDIENTE_PAGO_FINAL'].includes(presupuesto.evento.estado)
       ),
     };
   }, []);
@@ -33,7 +36,7 @@ export default function ValidacionPresupuestos() {
       .then((datos) => {
         if (!activo) return;
         setPresupuestos(datos.pendientes);
-        setEventosPorOrganizar(datos.porOrganizar);
+        setEventosPendientesPago(datos.pendientesPago);
       })
       .catch((errorCarga) => {
         if (activo) setError(errorCarga.message);
@@ -48,20 +51,22 @@ export default function ValidacionPresupuestos() {
   }, [obtenerDatos]);
 
   const confirmarAbono = async (presupuesto) => {
-    const confirmado = window.confirm(
-      `¿Aprobar el comprobante del primer abono (${formatoCLP(presupuesto.evento.montoAbono)}) del evento ${numeroEvento(presupuesto.evento.numeroVisible)}? El evento pasará a ORGANIZANDO.`
-    );
-    if (!confirmado) return;
-
+    const esPagoFinal = presupuesto.evento.estado === 'PENDIENTE_PAGO_FINAL';
+    const destino = esPagoFinal ? 'EN_PREPARACION' : 'ORGANIZANDO';
     setConfirmando(presupuesto.codigoEvento);
     setError('');
     setAviso('');
     try {
-      await avanzarEstadoEvento(presupuesto.codigoEvento, { estadoDestino: 'ORGANIZANDO' });
+      await avanzarEstadoEvento(presupuesto.codigoEvento, { estadoDestino: destino });
+      if (eventoRechazo === presupuesto.codigoEvento) {
+        setEventoRechazo(null);
+        setMotivoRechazo('');
+        setErrorRechazo('');
+      }
       const datos = await obtenerDatos();
       setPresupuestos(datos.pendientes);
-      setEventosPorOrganizar(datos.porOrganizar);
-      setAviso(`Evento ${numeroEvento(presupuesto.evento.numeroVisible)} pasó a ORGANIZANDO.`);
+      setEventosPendientesPago(datos.pendientesPago);
+      setAviso(`Evento ${numeroEvento(presupuesto.evento.numeroVisible)} pasó a ${destino}.`);
     } catch (errorAccion) {
       setError(errorAccion.message);
     } finally {
@@ -70,27 +75,40 @@ export default function ValidacionPresupuestos() {
   };
 
   const rechazarAbono = async (presupuesto) => {
-    const observacion = window.prompt('Indica el motivo del rechazo del comprobante:');
-    if (observacion === null) return;
-    if (!observacion.trim()) {
-      setError('Debes indicar el motivo del rechazo.');
+    if (confirmando !== null) return;
+    if (eventoRechazo !== presupuesto.codigoEvento) {
+      setEventoRechazo(presupuesto.codigoEvento);
+      setMotivoRechazo('');
+      setErrorRechazo('');
+      setError('');
+      setAviso('');
       return;
     }
-    if (observacion.trim().length > 1000) {
-      setError('El motivo no puede superar los 1000 caracteres.');
+    const observacion = motivoRechazo.trim();
+    if (observacion.length < 10 || observacion.length > 100) {
+      setErrorRechazo('El motivo debe tener entre 10 y 100 caracteres.');
       return;
     }
     setConfirmando(presupuesto.codigoEvento);
     setError('');
+    setErrorRechazo('');
     setAviso('');
+    let rechazado = false;
     try {
-      await rechazarComprobante(presupuesto.codigoEvento, observacion.trim());
+      await rechazarComprobante(presupuesto.codigoEvento, observacion, presupuesto.evento.estado === 'PENDIENTE_PAGO_FINAL');
+      rechazado = true;
+      setEventoRechazo(null);
+      setMotivoRechazo('');
       const datos = await obtenerDatos();
       setPresupuestos(datos.pendientes);
-      setEventosPorOrganizar(datos.porOrganizar);
+      setEventosPendientesPago(datos.pendientesPago);
       setAviso('Comprobante rechazado. El staff podrá subir uno nuevo.');
     } catch (errorAccion) {
-      setError(errorAccion.message);
+      if (rechazado) {
+        setError(`Comprobante rechazado, pero no se pudo actualizar la lista: ${errorAccion.message}`);
+      } else {
+        setErrorRechazo(errorAccion.message);
+      }
     } finally {
       setConfirmando(null);
     }
@@ -99,7 +117,7 @@ export default function ValidacionPresupuestos() {
   const descargarAbono = async (presupuesto) => {
     setError('');
     try {
-      await descargarComprobante(presupuesto.codigoEvento);
+      await descargarComprobante(presupuesto.codigoEvento, presupuesto.evento.estado === 'PENDIENTE_PAGO_FINAL');
     } catch (errorAccion) {
       setError(errorAccion.message);
     }
@@ -178,11 +196,10 @@ export default function ValidacionPresupuestos() {
           <section className="mt-12">
             <div className="mb-4 border-b border-white/10 pb-4">
               <h2 className="text-lg font-semibold">
-                Eventos por pasar a organizado{' '}
-                <span className="text-sm font-normal text-[#f0ece4]/50">({eventosPorOrganizar.length})</span>
+                Comprobantes de pago{' '}
+                <span className="text-sm font-normal text-[#f0ece4]/50">({eventosPendientesPago.length})</span>
               </h2>
               <p className="mt-1 text-sm text-[#f0ece4]/50">
-                Revisa el comprobante enviado por el staff. Al aprobarlo, el evento pasa a ORGANIZANDO.
               </p>
             </div>
 
@@ -193,20 +210,21 @@ export default function ValidacionPresupuestos() {
                     <th className="px-4 py-3 font-medium">Evento</th>
                     <th className="px-4 py-3 font-medium">Cliente</th>
                     <th className="px-4 py-3 font-medium">Fecha evento</th>
-                    <th className="px-4 py-3 font-medium">Límite de pago</th>
-                    <th className="px-4 py-3 text-right font-medium">Primer abono</th>
+                    <th className="px-4 py-3 font-medium">Límite primer abono</th>
+                    <th className="px-4 py-3 font-medium">Etapa de pago</th>
+                    <th className="px-4 py-3 text-right font-medium">Monto</th>
                     <th className="px-4 py-3" />
                   </tr>
                 </thead>
                 <tbody>
-                  {eventosPorOrganizar.length === 0 && (
+                  {eventosPendientesPago.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-6 text-center text-[#f0ece4]/50">
-                        No hay eventos esperando el pago del primer abono.
+                      <td colSpan={7} className="px-4 py-6 text-center text-[#f0ece4]/50">
+                        No hay eventos esperando comprobantes de pago.
                       </td>
                     </tr>
                   )}
-                  {eventosPorOrganizar.map((presupuesto) => (
+                  {eventosPendientesPago.map((presupuesto) => (
                     <tr key={presupuesto.codigo} className="border-b border-white/5 last:border-0">
                       <td className="px-4 py-3">
                         <Link
@@ -219,30 +237,81 @@ export default function ValidacionPresupuestos() {
                       <td className="px-4 py-3">{presupuesto.evento.clienteNombre ?? '—'}</td>
                       <td className="px-4 py-3">{formatoFecha(presupuesto.evento.fechaEvento)}</td>
                       <td className="px-4 py-3">{formatoFecha(presupuesto.evento.fechaLimiteAbono)}</td>
+                      <td className="px-4 py-3">{presupuesto.evento.estado === 'PENDIENTE_PAGO_FINAL' ? 'Pago final' : 'Primer abono'}</td>
                       <td className="px-4 py-3 text-right font-semibold text-[#c9a84c]">
-                        {formatoCLP(presupuesto.evento.montoAbono)}
+                        {presupuesto.evento.montoAbono === null
+                          ? '—'
+                          : formatoCLP(presupuesto.evento.estado === 'PENDIENTE_PAGO_FINAL'
+                            ? presupuesto.total - presupuesto.evento.montoAbono
+                            : presupuesto.evento.montoAbono)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {presupuesto.evento.comprobante?.estado === 'PENDIENTE' ? (
+                        {(presupuesto.evento.estado === 'PENDIENTE_PAGO_FINAL'
+                          ? presupuesto.evento.comprobantePagoFinal
+                          : presupuesto.evento.comprobante)?.estado === 'PENDIENTE' ? (
                           <div className="flex flex-wrap justify-end gap-2">
                             <button type="button" onClick={() => descargarAbono(presupuesto)} className="text-[#c9a84c] hover:underline">
                               Descargar comprobante
                             </button>
-                            <button type="button" onClick={() => rechazarAbono(presupuesto)} disabled={confirmando !== null} className="text-red-300 disabled:opacity-50">
-                              Rechazar
-                            </button>
+                            <div className="flex items-start justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => rechazarAbono(presupuesto)}
+                                disabled={confirmando !== null}
+                                aria-expanded={eventoRechazo === presupuesto.codigoEvento}
+                                aria-controls={eventoRechazo === presupuesto.codigoEvento ? `motivo-rechazo-${presupuesto.codigoEvento}` : undefined}
+                                className="text-red-300 disabled:opacity-50"
+                              >
+                                {confirmando === presupuesto.codigoEvento && eventoRechazo === presupuesto.codigoEvento ? 'Procesando...' : 'Rechazar'}
+                              </button>
+                              {eventoRechazo === presupuesto.codigoEvento && (
+                                <div id={`motivo-rechazo-${presupuesto.codigoEvento}`} className="w-56 text-left">
+                                  <label className="grid gap-1 text-xs text-[#f0ece4]/65">
+                                    Motivo del rechazo (10 a 100 caracteres)
+                                    <textarea
+                                      rows={2}
+                                      maxLength={100}
+                                      value={motivoRechazo}
+                                      onChange={(event) => {
+                                        setMotivoRechazo(event.target.value);
+                                        setErrorRechazo('');
+                                      }}
+                                      disabled={confirmando !== null}
+                                      className="w-full rounded-lg border border-white/10 bg-[#0a0c10] px-3 py-2 text-sm text-[#f0ece4] outline-none focus:border-[#c9a84c]"
+                                    />
+                                  </label>
+                                  {errorRechazo && <p className="mt-1 text-xs text-red-300" role="alert">{errorRechazo}</p>}
+                                  <button
+                                    type="button"
+                                    disabled={confirmando !== null}
+                                    onClick={() => {
+                                      setEventoRechazo(null);
+                                      setMotivoRechazo('');
+                                      setErrorRechazo('');
+                                    }}
+                                    className="mt-1 text-xs text-[#f0ece4]/65 hover:text-[#f0ece4] disabled:opacity-50"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                             <button
                               type="button"
                               onClick={() => confirmarAbono(presupuesto)}
                               disabled={confirmando !== null}
                               className="h-9 rounded-lg bg-[#c9a84c] px-4 text-xs font-bold text-[#0a0c10] transition hover:bg-[#d8b85d] disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                              {confirmando === presupuesto.codigoEvento ? 'Procesando...' : 'Aprobar y organizar'}
+                              {confirmando === presupuesto.codigoEvento && eventoRechazo !== presupuesto.codigoEvento
+                                ? 'Procesando...'
+                                : presupuesto.evento.estado === 'PENDIENTE_PAGO_FINAL' ? 'Aprobar y preparar' : 'Aprobar y organizar'}
                             </button>
                           </div>
                         ) : (
                           <span className="text-[#f0ece4]/50">
-                            {presupuesto.evento.comprobante?.estado === 'RECHAZADO' ? 'Comprobante rechazado' : 'Esperando comprobante'}
+                            {(presupuesto.evento.estado === 'PENDIENTE_PAGO_FINAL'
+                              ? presupuesto.evento.comprobantePagoFinal
+                              : presupuesto.evento.comprobante)?.estado === 'RECHAZADO' ? 'Comprobante rechazado' : 'Esperando comprobante'}
                           </span>
                         )}
                       </td>

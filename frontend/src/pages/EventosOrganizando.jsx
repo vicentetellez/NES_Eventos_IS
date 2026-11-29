@@ -49,12 +49,6 @@ export default function EventosOrganizando() {
   };
 
   const pasarAPagoFinal = async (presupuesto) => {
-    const saldo = presupuesto.total - (presupuesto.evento.montoAbono ?? 0);
-    const confirmado = window.confirm(
-      `¿Pasar el evento ${numeroEvento(presupuesto.evento.numeroVisible)} a pago final? El saldo del segundo abono es ${formatoCLP(saldo)}.`
-    );
-    if (!confirmado) return;
-
     setProcesando(presupuesto.codigoEvento);
     setError('');
     setAviso('');
