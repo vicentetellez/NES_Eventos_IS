@@ -1,6 +1,9 @@
 import prisma from '../config/prisma.js';
 import { AppError } from '../helpers/responses.js';
 
+export const PRIMER_ABONO = 'PRIMER_ABONO';
+export const PAGO_FINAL = 'PAGO_FINAL';
+
 const camposComprobante = {
     estado: true,
     observacion: true,
@@ -17,23 +20,23 @@ function validarArchivo(archivo) {
     if (!esPng && !esPdf) throw new AppError('El comprobante debe ser un archivo PNG o PDF válido', 400);
 }
 
-async function bloquearEvento(tx, codigoEvento) {
-    await tx.$queryRaw`SELECT codigo FROM evento WHERE codigo = ${codigoEvento} FOR UPDATE`;
+async function validarEvento(tx, codigoEvento, etapa) {
     const evento = await tx.evento.findUnique({
         where: { codigo: codigoEvento },
         include: { presupuesto: { select: { estado: true } } }
     });
     if (!evento) throw new AppError('Evento no encontrado', 404);
-    if (evento.estado !== 'PENDIENTE_PAGO_ABONO' || evento.presupuesto?.estado !== 'VALIDADO') {
-        throw new AppError('El evento debe tener un presupuesto validado y estar pendiente del primer abono', 409);
+    const estadoEsperado = etapa === PRIMER_ABONO ? 'PENDIENTE_PAGO_ABONO' : 'PENDIENTE_PAGO_FINAL';
+    if (evento.estado !== estadoEsperado || evento.presupuesto?.estado !== 'VALIDADO') {
+        throw new AppError(`El evento debe tener un presupuesto validado y estar en ${estadoEsperado}`, 409);
     }
 }
 
-export async function subirComprobante(codigoEvento, archivo, rutUsuario) {
+export async function subirComprobante(codigoEvento, archivo, rutUsuario, etapa = PRIMER_ABONO) {
     validarArchivo(archivo);
     return prisma.$transaction(async (tx) => {
-        await bloquearEvento(tx, codigoEvento);
-        const anterior = await tx.comprobanteAbono.findUnique({ where: { codigoEvento } });
+        await validarEvento(tx, codigoEvento, etapa);
+        const anterior = await tx.comprobanteAbono.findUnique({ where: { codigoEvento_etapa: { codigoEvento, etapa } } });
         if (anterior && anterior.estado !== 'RECHAZADO') {
             throw new AppError('Ya existe un comprobante pendiente o aprobado', 409);
         }
@@ -48,8 +51,8 @@ export async function subirComprobante(codigoEvento, archivo, rutUsuario) {
             rutUsuarioRevision: null
         };
         const comprobante = await tx.comprobanteAbono.upsert({
-            where: { codigoEvento },
-            create: { codigoEvento, ...datos },
+            where: { codigoEvento_etapa: { codigoEvento, etapa } },
+            create: { codigoEvento, etapa, ...datos },
             update: datos,
             select: camposComprobante
         });
@@ -57,11 +60,11 @@ export async function subirComprobante(codigoEvento, archivo, rutUsuario) {
     });
 }
 
-export async function rechazarComprobante(codigoEvento, observacion, rutUsuario) {
+export async function rechazarComprobante(codigoEvento, observacion, rutUsuario, etapa = PRIMER_ABONO) {
     return prisma.$transaction(async (tx) => {
-        await bloquearEvento(tx, codigoEvento);
+        await validarEvento(tx, codigoEvento, etapa);
         const actualizado = await tx.comprobanteAbono.updateMany({
-            where: { codigoEvento, estado: 'PENDIENTE' },
+            where: { codigoEvento, etapa, estado: 'PENDIENTE' },
             data: {
                 estado: 'RECHAZADO',
                 observacion,
@@ -72,16 +75,16 @@ export async function rechazarComprobante(codigoEvento, observacion, rutUsuario)
         if (actualizado.count !== 1) throw new AppError('No hay un comprobante pendiente de revisión', 409);
         return {
             comprobante: await tx.comprobanteAbono.findUnique({
-                where: { codigoEvento },
+                where: { codigoEvento_etapa: { codigoEvento, etapa } },
                 select: camposComprobante
             })
         };
     });
 }
 
-export async function obtenerArchivoComprobante(codigoEvento) {
+export async function obtenerArchivoComprobante(codigoEvento, etapa = PRIMER_ABONO) {
     const comprobante = await prisma.comprobanteAbono.findUnique({
-        where: { codigoEvento },
+        where: { codigoEvento_etapa: { codigoEvento, etapa } },
         select: { contenido: true, tipo: true }
     });
     if (!comprobante) throw new AppError('Comprobante no encontrado', 404);
