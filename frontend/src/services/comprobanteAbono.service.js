@@ -9,26 +9,29 @@ const ejecutar = async (peticion, mensaje) => {
   }
 };
 
-export const subirComprobante = (codigoEvento, archivo) => {
+const rutaComprobante = (codigoEvento, pagoFinal) =>
+  `/evento/${codigoEvento}/${pagoFinal ? 'comprobante-pago-final' : 'comprobante-abono'}`;
+
+export const subirComprobante = (codigoEvento, archivo, pagoFinal = false) => {
   const datos = new FormData();
   datos.append('comprobante', archivo);
   return ejecutar(
-    () => api.post(`/evento/${codigoEvento}/comprobante-abono`, datos, {
+    () => api.post(rutaComprobante(codigoEvento, pagoFinal), datos, {
       headers: { 'Content-Type': undefined },
     }),
     'No se pudo subir el comprobante'
   );
 };
 
-export const rechazarComprobante = (codigoEvento, observacion) =>
+export const rechazarComprobante = (codigoEvento, observacion, pagoFinal = false) =>
   ejecutar(
-    () => api.patch(`/evento/${codigoEvento}/comprobante-abono/rechazar`, { observacion }),
+    () => api.patch(`${rutaComprobante(codigoEvento, pagoFinal)}/rechazar`, { observacion }),
     'No se pudo rechazar el comprobante'
   );
 
-export const descargarComprobante = async (codigoEvento) => {
+export const descargarComprobante = async (codigoEvento, pagoFinal = false) => {
   try {
-    const respuesta = await api.get(`/evento/${codigoEvento}/comprobante-abono/archivo`, { responseType: 'blob' });
+    const respuesta = await api.get(`${rutaComprobante(codigoEvento, pagoFinal)}/archivo`, { responseType: 'blob' });
     const url = URL.createObjectURL(respuesta.data);
     const enlace = document.createElement('a');
     enlace.href = url;

@@ -47,6 +47,16 @@ export const avanzarEstadoEvento = async (codigoEvento, payload) => {
   }
 };
 
+export const fijarHorasMontaje = async (codigoEvento, horasMontajeDesmontaje) => {
+  try {
+    const { data } = await api.patch(`/evento/${codigoEvento}/horas-montaje`, { horasMontajeDesmontaje });
+    return data.data;
+  } catch (error) {
+    const mensajeError = error.response?.data?.message || 'Error al establecer las horas de montaje/desmontaje';
+    throw new Error(mensajeError, { cause: error });
+  }
+};
+
 export const getEstadisticasPublicas = async () => {
   try {
     const { data } = await api.get('/evento/estadisticas-publicas');
