@@ -35,6 +35,7 @@ export const createCentroEventoSchema = z.object({
             .positive({
                 message: "La capacidad debe ser un número positivo"
             }),
+        horasMontajeDesmontaje: z.number().int().min(0).max(1000),
         nombreDueno: z
             .string()
             .min(1, "El nombre del dueño es obligatorio")
@@ -68,6 +69,7 @@ export const updateCentroEventoSchema = z.object({
                 message: "La capacidad debe ser un número positivo"
             })
             .optional(),
+        horasMontajeDesmontaje: z.number().int().min(0).max(1000).optional(),
         nombreDueno: z
             .string()
             .min(1, "El nombre del dueño es obligatorio")

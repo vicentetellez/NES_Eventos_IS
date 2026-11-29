@@ -8,7 +8,8 @@ import {
     solicitudEvento,
     updateEvento,
     deleteEvento,
-    avanzarEstadoEvento
+    avanzarEstadoEvento,
+    fijarHorasMontaje
 } from '../services/evento.service.js';
 
 export const getEstadisticasPublicasController = async (req, res, next) => {
@@ -82,6 +83,15 @@ export const updateEventoController = async (req, res, next) => {
         const { eventoData } = req.body;
         const updatedEvento = await updateEvento(codigo, eventoData);
         response.success(res, 200, `Evento con código ${codigo} actualizado correctamente`, updatedEvento);
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const fijarHorasMontajeController = async (req, res, next) => {
+    try {
+        const evento = await fijarHorasMontaje(req.validatedParams.codigo, req.body.horasMontajeDesmontaje);
+        response.success(res, 200, 'Horas de montaje/desmontaje establecidas', { evento });
     } catch (error) {
         next(error);
     }

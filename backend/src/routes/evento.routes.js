@@ -11,6 +11,7 @@ import {
     codigoEventoSchema,
     codigoEvaluacionEventoSchema,
     avanzarEstadoEventoSchema,
+    fijarHorasMontajeSchema,
     getAllEventosByFilterEstadoSchema,
     getAlertasPagoPendienteSchema,
     solicitudEventoSchema,
@@ -25,7 +26,8 @@ import {
     solicitudEventoController,
     updateEventoController,
     deleteEventoController,
-    avanzarEstadoEventoController
+    avanzarEstadoEventoController,
+    fijarHorasMontajeController
 } from '../controllers/evento.controller.js';
 
 const router = Router();
@@ -72,6 +74,15 @@ router.patch('/:codigo',
             validate(codigoEventoSchema, 'params'),
             validate(updateEventoSchema, 'body'),
             updateEventoController);
+
+router.patch('/:codigo/horas-montaje',
+            authenticateJwt,
+            blockIfPasswordChangeRequired,
+            blockIfNotActive,
+            verifyRoles('ADMIN', 'STAFF'),
+            validate(codigoEventoSchema, 'params'),
+            validate(fijarHorasMontajeSchema, 'body'),
+            fijarHorasMontajeController);
             
 router.delete('/:codigo', 
             authenticateJwt,

@@ -22,6 +22,10 @@ export const codigoEvaluacionEventoSchema = z.object({
         .regex(/^[a-zA-Z0-9-]*$/, "El código de evaluación del evento solo puede contener letras, números y un '-'")
 }).strict();
 
+export const fijarHorasMontajeSchema = z.object({
+    horasMontajeDesmontaje: z.number().int().min(0).max(1000)
+}).strict();
+
 export const avanzarEstadoEventoSchema = z.object({
     estadoDestino: z.enum([
         'COTIZANDO',

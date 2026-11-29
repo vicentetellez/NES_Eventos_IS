@@ -5,6 +5,7 @@ import { obtenerOrCrearCliente } from './cliente.service.js';
 import { crearAsignacionesBanqueteria } from './banqueteria.service.js';
 import { calcularPrimerAbono } from './calculoPresupuesto.service.js';
 import { inicializarEquiposPresupuestados } from './equipoEvento.service.js';
+import { PAGO_FINAL, PRIMER_ABONO } from './comprobanteAbono.service.js';
 
 // Estadísticas públicas para la landing page (sin datos sensibles)
 export async function getEstadisticasPublicas() {
@@ -192,10 +193,24 @@ async function crearEventoEnTransaccion(prismaTransaction, rutCliente, datosEven
         });
     } while(existe);
 
+    let horasMontajeDesmontaje = null;
+    if (datosEventoNuevo.codigoCentroEvento) {
+        const centro = await prismaTransaction.centroEvento.findUnique({
+            where: { codigo: datosEventoNuevo.codigoCentroEvento },
+            select: { horasMontajeDesmontaje: true }
+        });
+        if (!centro) throw new AppError('Centro de evento no encontrado', 404);
+        if (centro.horasMontajeDesmontaje === null) {
+            throw new AppError('El centro de evento no tiene configuradas las horas de montaje/desmontaje', 409);
+        }
+        horasMontajeDesmontaje = centro.horasMontajeDesmontaje;
+    }
+
     const newEvento = await prismaTransaction.evento.create({
         data: {
             ...datosEventoNuevo,
             rutCliente,
+            horasMontajeDesmontaje,
             estado: 'SOLICITADO',
             codigoEvaluacion: codigoEvaluacion,
             fechaEvento: new Date(datosEventoNuevo.fechaEvento),
@@ -205,10 +220,14 @@ async function crearEventoEnTransaccion(prismaTransaction, rutCliente, datosEven
     return newEvento;
 }
 
-const CAMPOS_QUE_AFECTAN_PRESUPUESTO = ['cantidadPersonas', 'horasEvento', 'horasMontajeDesmontaje'];
-
 export async function updateEvento(codigo, datosEvento) {
-    if (CAMPOS_QUE_AFECTAN_PRESUPUESTO.some((campo) => datosEvento[campo] !== undefined)) {
+    if (datosEvento.horasMontajeDesmontaje !== undefined) {
+        throw new AppError('Las horas de montaje/desmontaje no se pueden modificar por esta ruta', 409);
+    }
+    if (datosEvento.horasEvento !== undefined) {
+        throw new AppError('La duración solo se puede ajustar durante ORGANIZANDO desde el presupuesto', 409);
+    }
+    if (datosEvento.cantidadPersonas !== undefined) {
         const evento = await prisma.evento.findUnique({
             where: { codigo },
             select: { estado: true, presupuesto: { select: { codigo: true } } }
@@ -231,6 +250,24 @@ export async function updateEvento(codigo, datosEvento) {
     }
 
     return ({ evento: updatedEvento, datoModificado: datosEvento });
+}
+
+export async function fijarHorasMontaje(codigoEvento, horasMontajeDesmontaje) {
+    return prisma.$transaction(async (tx) => {
+        const evento = await tx.evento.findUnique({
+            where: { codigo: codigoEvento },
+            include: { presupuesto: { select: { codigo: true } } }
+        });
+        if (!evento) throw new AppError('Evento no encontrado', 404);
+        if (evento.estado !== 'COTIZANDO' || evento.codigoCentroEvento !== null ||
+            evento.horasMontajeDesmontaje !== null || evento.presupuesto) {
+            throw new AppError('Las horas solo se pueden fijar una vez para un recinto del cliente, antes de guardar el presupuesto', 409);
+        }
+        return tx.evento.update({
+            where: { codigo: codigoEvento },
+            data: { horasMontajeDesmontaje }
+        });
+    });
 }
 
 export async function deleteEvento(codigo) {
@@ -259,7 +296,6 @@ const transicionesPermitidas = {
 
 export async function avanzarEstadoEvento(codigoEvento, estadoDestino, rutUsuario, datosAbono = {}) {
     return prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT codigo FROM evento WHERE codigo = ${codigoEvento} FOR UPDATE`;
         const evento = await tx.evento.findUnique({ where: { codigo: codigoEvento } });
         if (!evento) {
             throw new AppError(`Evento con código ${codigoEvento} no encontrado`, 404);
@@ -292,18 +328,20 @@ export async function avanzarEstadoEvento(codigoEvento, estadoDestino, rutUsuari
             datosActualizacion.fechaLimiteAbono = fechaLimiteAbono;
             datosActualizacion.montoAbono = calcularPrimerAbono(presupuesto.total);
         }
-        if (estadoDestino === 'ORGANIZANDO') {
+        if (estadoDestino === 'ORGANIZANDO' || estadoDestino === 'EN_PREPARACION') {
             const usuario = await tx.usuario.findUnique({ where: { rut: rutUsuario }, select: { rol: true } });
             if (usuario?.rol !== 'GERENTE') {
-                throw new AppError('Solo el gerente puede aprobar el comprobante y confirmar el abono', 403);
+                throw new AppError('Solo el gerente puede aprobar el comprobante y confirmar el pago', 403);
             }
             const aprobado = await tx.comprobanteAbono.updateMany({
-                where: { codigoEvento, estado: 'PENDIENTE' },
+                where: { codigoEvento, etapa: estadoDestino === 'ORGANIZANDO' ? PRIMER_ABONO : PAGO_FINAL, estado: 'PENDIENTE' },
                 data: { estado: 'APROBADO', rutUsuarioRevision: rutUsuario, fechaRevision: new Date() }
             });
             if (aprobado.count !== 1) {
-                throw new AppError('Se necesita un comprobante pendiente de revisión para confirmar el abono', 409);
+                throw new AppError('Se necesita un comprobante pendiente de revisión para confirmar el pago', 409);
             }
+        }
+        if (estadoDestino === 'ORGANIZANDO') {
             datosActualizacion.rutUsuarioPagoAbono = rutUsuario;
             datosActualizacion.fechaPagoAbono = new Date();
         }
