@@ -138,6 +138,29 @@ async function obtenerStockDisponible(cliente, evento, equipo) {
     return Math.max(equipo.stockTotal - (equipo.stockNoDisponible ?? 0) - usados, 0);
 }
 
+export async function validarStockEquiposPresupuestados(cliente, evento, detalles) {
+    const cantidades = new Map();
+    for (const detalle of detalles) {
+        if (detalle.categoria !== 'EQUIPAMIENTO' || detalle.codigoEquipo == null) continue;
+        cantidades.set(detalle.codigoEquipo, (cantidades.get(detalle.codigoEquipo) ?? 0) + detalle.cantidad);
+    }
+    if (cantidades.size === 0) return;
+
+    const equipos = await cliente.equipo.findMany({
+        where: { codigo: { in: [...cantidades.keys()] } },
+        select: { codigo: true, nombre: true, esExterno: true, stockTotal: true, stockNoDisponible: true }
+    });
+    for (const equipo of equipos) {
+        const disponible = await obtenerStockDisponible(cliente, evento, equipo);
+        if (disponible !== null && cantidades.get(equipo.codigo) > disponible) {
+            throw new AppError(
+                `Stock insuficiente para ${equipo.nombre}: hay ${disponible} unidades disponibles para este horario. Selecciona una cantidad disponible.`,
+                409
+            );
+        }
+    }
+}
+
 function formatoAsignacion(asignacion) {
     const subtotalActual = asignacion.cantidadUsada * asignacion.precioUnitarioAcordado;
     return {
@@ -152,24 +175,29 @@ function formatoAsignacion(asignacion) {
     };
 }
 
-export async function listarCatalogoEquipos(codigoEvento) {
-    const evento = await prisma.evento.findUnique({ where: { codigo: codigoEvento } });
+export async function listarCatalogoEquipos(codigoEvento, cliente = prisma) {
+    const evento = await cliente.evento.findUnique({ where: { codigo: codigoEvento } });
     if (!evento) throw new AppError(`Evento con código ${codigoEvento} no encontrado`, 404);
-    const equipos = await prisma.equipo.findMany({
+    const equipos = await cliente.equipo.findMany({
         orderBy: { nombre: 'asc' },
         select: {
             codigo: true,
             nombre: true,
             esExterno: true,
             stockTotal: true,
+            stockNoDisponible: true,
             arriendoHoraReferencial: true
         }
     });
-    return { equipos };
+    const catalogo = await Promise.all(equipos.map(async (equipo) => ({
+        ...equipo,
+        disponible: await obtenerStockDisponible(cliente, evento, equipo)
+    })));
+    return { equipos: catalogo };
 }
 
-export async function listarEquiposEvento(codigoEvento) {
-    return prisma.$transaction(async (tx) => {
+export async function listarEquiposEvento(codigoEvento, cliente = prisma) {
+    return cliente.$transaction(async (tx) => {
         const evento = await obtenerEvento(tx, codigoEvento);
         await obtenerPresupuestoAprobado(tx, codigoEvento);
         await inicializarEquiposPresupuestados(tx, codigoEvento);
@@ -197,18 +225,12 @@ export async function listarEquiposEvento(codigoEvento) {
             ])
         );
         const disponiblesPorCodigo = new Map(cantidadesDisponibles);
-        const asignadosPorCodigo = new Map(
-            asignaciones.map(({ codigoEquipo, cantidadUsada }) => [codigoEquipo, cantidadUsada])
-        );
-
         return {
             asignaciones: asignaciones.map(formatoAsignacion),
             catalogo: catalogo.map((equipo) => ({
                 ...equipo,
-                disponible: disponiblesPorCodigo.get(equipo.codigo) === null
-                    ? null
-                    : disponiblesPorCodigo.get(equipo.codigo) + (asignadosPorCodigo.get(equipo.codigo) ?? 0),
-                precioReferencialEvento: equipo.arriendoHoraReferencial === null
+                disponible: disponiblesPorCodigo.get(equipo.codigo),
+                precioReferencialEvento: !equipo.esExterno || equipo.arriendoHoraReferencial === null
                     ? 0
                     : equipo.arriendoHoraReferencial * horasTotales(evento)
             }))
@@ -216,8 +238,8 @@ export async function listarEquiposEvento(codigoEvento) {
     });
 }
 
-export async function actualizarEquiposEvento(codigoEvento, { equipos }) {
-    return prisma.$transaction(async (tx) => {
+export async function actualizarEquiposEvento(codigoEvento, { equipos }, cliente = prisma) {
+    return cliente.$transaction(async (tx) => {
         const evento = await obtenerEvento(tx, codigoEvento);
         const presupuesto = await obtenerPresupuestoAprobado(tx, codigoEvento);
         await inicializarEquiposPresupuestados(tx, codigoEvento);
@@ -256,15 +278,18 @@ export async function actualizarEquiposEvento(codigoEvento, { equipos }) {
             const precioReferencial = equipo.esExterno && equipo.arriendoHoraReferencial !== null
                 ? equipo.arriendoHoraReferencial * horasTotales(evento)
                 : 0;
-            const precioUnitarioAcordado = solicitado?.precioUnitarioAcordado ??
-                actual?.precioUnitarioAcordado ??
-                precioReferencial;
+            if (!equipo.esExterno && solicitado?.precioUnitarioAcordado > 0) {
+                throw new AppError(`El equipo interno ${equipo.nombre} está incluido en la tarifa del evento`, 422);
+            }
+            const precioUnitarioAcordado = equipo.esExterno
+                ? (solicitado?.precioUnitarioAcordado ?? actual?.precioUnitarioAcordado ?? precioReferencial)
+                : 0;
             if (equipo.esExterno && cantidadUsada > 0 && precioUnitarioAcordado === 0) {
                 throw new AppError(`Debe indicar un precio para el arriendo de ${equipo.nombre}`, 422);
             }
             const disponible = await obtenerStockDisponible(tx, evento, equipo);
             const aumentoCantidad = cantidadUsada - (actual?.cantidadUsada ?? 0);
-            if (disponible !== null && aumentoCantidad > 0 && aumentoCantidad > disponible) {
+            if (disponible !== null && aumentoCantidad > 0 && cantidadUsada > disponible) {
                 throw new AppError(
                     `Stock insuficiente para ${equipo.nombre}: hay ${disponible} unidades disponibles para este horario`,
                     409
