@@ -10,15 +10,12 @@ import {
   numeroEvento,
 } from '../utils/presupuesto.js';
 
-const FILTROS = ['TODOS', 'BORRADOR', 'PENDIENTE_VALIDACION', 'VALIDADO', 'RECHAZADO'];
-
 export default function Presupuestos() {
   const navigate = useNavigate();
   const [presupuestos, setPresupuestos] = useState([]);
   const [eventosPorCotizar, setEventosPorCotizar] = useState([]);
   const [solicitudes, setSolicitudes] = useState([]);
   const [iniciando, setIniciando] = useState(null);
-  const [filtro, setFiltro] = useState('TODOS');
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
 
@@ -55,9 +52,6 @@ export default function Presupuestos() {
   }, [obtenerDatos]);
 
   const iniciarCotizacion = async (evento) => {
-    const nombre = evento.cliente?.persona?.nombre ?? 'el cliente';
-    if (!window.confirm(`¿Iniciar la cotización del evento ${numeroEvento(evento.numeroVisible)} de ${nombre}?`)) return;
-
     setIniciando(evento.codigo);
     setError('');
     try {
@@ -73,10 +67,6 @@ export default function Presupuestos() {
     const conPresupuesto = new Set(presupuestos.map((presupuesto) => presupuesto.codigoEvento));
     return eventosPorCotizar.filter((evento) => !conPresupuesto.has(evento.codigo));
   }, [presupuestos, eventosPorCotizar]);
-
-  const visibles = presupuestos.filter(
-    (presupuesto) => filtro === 'TODOS' || presupuesto.estado === filtro
-  );
 
   return (
     <div className="min-h-screen bg-[#0a0c10] px-4 py-8 text-[#f0ece4] sm:px-6 lg:px-10">
@@ -169,23 +159,7 @@ export default function Presupuestos() {
             </section>
 
             <section>
-              <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                <h2 className="text-lg font-semibold">Presupuestos creados</h2>
-                <label className="flex items-center gap-2 text-xs text-[#f0ece4]/65">
-                  Estado
-                  <select
-                    value={filtro}
-                    onChange={(evento) => setFiltro(evento.target.value)}
-                    className="h-10 rounded-lg border border-white/10 bg-[#131622] px-3 text-sm text-[#f0ece4] outline-none focus:border-[#c9a84c]"
-                  >
-                    {FILTROS.map((estado) => (
-                      <option key={estado} value={estado}>
-                        {estado === 'TODOS' ? 'Todos' : ETIQUETAS_ESTADO_PRESUPUESTO[estado]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+              <h2 className="mb-4 text-lg font-semibold">Presupuestos creados</h2>
 
               <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#131622]">
                 <table className="w-full min-w-[40rem] text-left text-sm">
@@ -201,14 +175,14 @@ export default function Presupuestos() {
                     </tr>
                   </thead>
                   <tbody>
-                    {visibles.length === 0 && (
+                    {presupuestos.length === 0 && (
                       <tr>
                         <td colSpan={7} className="px-4 py-6 text-center text-[#f0ece4]/50">
                           No hay presupuestos para mostrar.
                         </td>
                       </tr>
                     )}
-                    {visibles.map((presupuesto) => (
+                    {presupuestos.map((presupuesto) => (
                       <tr key={presupuesto.codigo} className="border-b border-white/5 last:border-0">
                         <td className="px-4 py-3">{numeroEvento(presupuesto.evento.numeroVisible)}</td>
                         <td className="px-4 py-3">{presupuesto.evento.clienteNombre ?? '—'}</td>
