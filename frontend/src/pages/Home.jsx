@@ -32,7 +32,7 @@ export default function Home() {
             >
               <div>
                 <div className="mb-5 inline-flex h-12 w-12 items-center justify-center rounded-lg border border-[#c9a84c]/20 bg-[#c9a84c]/10 text-2xl">
-                  {card.icon}
+                  <card.icon size={24} aria-hidden="true" />
                 </div>
                 <h2 className="mb-2 text-lg font-semibold text-[#f0ece4] transition-colors group-hover:text-[#c9a84c]">
                   {card.title}

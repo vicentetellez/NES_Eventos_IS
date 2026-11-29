@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
+import { LogOut, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import NES_Eventos_Logo from '../assets/Logo-NES-Eventos-Rectangular.png'
 import menuConfig from '../utils/menuConfig'
@@ -40,7 +41,7 @@ function Sidebar({ open, onClose }) {
           onClick={onClose}
           aria-label="Cerrar menú"
         >
-          ×
+          <X size={20} aria-hidden="true" />
         </button>
       </div>
       <nav className="sidebar-menu-scrollbar min-h-0 flex-1 grid content-start gap-2 overflow-y-auto pt-6">
@@ -57,7 +58,7 @@ function Sidebar({ open, onClose }) {
             }
             onClick={onClose}
           >
-            <span aria-hidden="true">{item.icon}</span>
+            <item.icon size={20} className="shrink-0" aria-hidden="true" />
             {item.title}
           </NavLink>
         ))}
@@ -74,7 +75,7 @@ function Sidebar({ open, onClose }) {
           onClick={handleLogout}
           disabled={isLoggingOut}
         >
-          <span aria-hidden="true">🚪</span>
+          <LogOut size={20} className="shrink-0" aria-hidden="true" />
           {isLoggingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
         </button>
       </div>

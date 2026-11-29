@@ -89,11 +89,13 @@ export const descargarPdfSegundoAbono = async (codigoEvento) => {
     enlace.remove();
     URL.revokeObjectURL(url);
   } catch (error) {
-    let mensaje = 'Error al generar el PDF del segundo abono';
+    const mensajePorDefecto = 'Error al generar el PDF del segundo abono';
+    let mensaje;
     try {
       const texto = await error.response?.data?.text();
-      mensaje = JSON.parse(texto).message || mensaje;
+      mensaje = JSON.parse(texto).message || mensajePorDefecto;
     } catch {
+      mensaje = mensajePorDefecto;
     }
     const errorServicio = new Error(mensaje);
     errorServicio.status = error.response?.status;

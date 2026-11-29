@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
+import { Menu } from 'lucide-react'
 import Sidebar from '../components/Sidebar'
 import { AuthProvider, useAuth } from '../context/AuthContext'
 import PasswordChangeRequired from './PasswordChangeRequired'
@@ -32,7 +33,7 @@ function RootLayout() {
 						aria-expanded={sidebarOpen}
 						onClick={() => setSidebarOpen(true)}
 					>
-						☰
+						<Menu size={24} aria-hidden="true" />
 					</button>
 					<Outlet />
 				</main>
