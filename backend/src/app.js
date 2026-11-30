@@ -13,7 +13,8 @@ app.use(cors({
     credentials: true
 }));
 app.use(morgan('dev'));
-app.use(express.json());
+// La imagen del trabajador viaja como data URL base64 en el body
+app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
 app.use('/api', apiRouter);
