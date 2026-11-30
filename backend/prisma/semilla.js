@@ -612,6 +612,7 @@ async function seedEventos(){
                     fechaEvento: new Date('2026-12-24'),
                     horaInicio: new Date('1970-01-01T10:00:00.000Z'), 
                     horasEvento: 8, 
+                    horasMontajeDesmontaje: 3,
                     cantidadPersonas: 900,
 
                     codigoTipoEvento: 7,
@@ -623,6 +624,7 @@ async function seedEventos(){
                     fechaEvento: new Date('2027-11-20'), 
                     horaInicio: new Date('1970-01-01T12:00:00.000Z'), 
                     horasEvento: 7, 
+                    horasMontajeDesmontaje: 3,
                     cantidadPersonas: 400, 
 
                     codigoTipoEvento: 6,
