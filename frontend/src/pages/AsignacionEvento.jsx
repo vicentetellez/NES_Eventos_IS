@@ -21,6 +21,7 @@ export default function AsignacionEvento() {
   const codigoEvento = Number(codigo);
   const [trabajadores, setTrabajadores] = useState([]);
   const [numeroVisible, setNumeroVisible] = useState(null);
+  const [evento, setEvento] = useState(null);
   const [asignados, setAsignados] = useState([]);
   const [requerimientos, setRequerimientos] = useState([]);
   const [equipos, setEquipos] = useState([]);
@@ -43,6 +44,7 @@ export default function AsignacionEvento() {
   const aplicarDatos = useCallback(([datosTrabajadores, datosAsignados, datosEquipos]) => {
     setTrabajadores(datosTrabajadores.trabajadores);
     setNumeroVisible(datosAsignados.numeroVisible);
+    setEvento(datosAsignados.evento);
     setAsignados(datosAsignados.asignaciones);
     setRequerimientos(datosAsignados.requerimientos);
     setEquipos(datosEquipos.asignaciones);
@@ -195,6 +197,31 @@ export default function AsignacionEvento() {
                   </span>
                 )}
               </div>
+              {evento && (
+                <div className="mb-5 grid gap-6 rounded-xl border border-white/10 bg-[#131622] p-5 text-sm text-[#f0ece4]/70 md:grid-cols-2">
+                  <div>
+                    <h3 className="mb-3 text-lg font-semibold text-[#f0ece4]">Datos del evento</h3>
+                    <p>Cantidad de invitados: {evento.cantidadPersonas}</p>
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="mb-3 text-lg font-semibold text-[#f0ece4]">Datos de la solicitud</h3>
+                    <dl className="space-y-3">
+                      <div>
+                        <dt className="font-semibold text-[#f0ece4]/80">Alergias o restricciones alimentarias</dt>
+                        <dd className="whitespace-pre-wrap break-words">{evento.restriccionesAlimentarias?.trim() || 'No registrado'}</dd>
+                      </div>
+                      <div>
+                        <dt className="font-semibold text-[#f0ece4]/80">Servicio de alcohol</dt>
+                        <dd className="whitespace-pre-wrap break-words">{evento.comentariosAlcohol?.trim() || 'No registrado'}</dd>
+                      </div>
+                      <div>
+                        <dt className="font-semibold text-[#f0ece4]/80">Observaciones o requerimientos adicionales</dt>
+                        <dd className="whitespace-pre-wrap break-words">{evento.comentariosAdicionales?.trim() || 'No registrado'}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </div>
+              )}
               <div className="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {requerimientos.map((requerimiento) => (
                   <div key={requerimiento.codigoEspecialidad} className="rounded-lg border border-white/10 bg-[#0a0c10] px-4 py-3">

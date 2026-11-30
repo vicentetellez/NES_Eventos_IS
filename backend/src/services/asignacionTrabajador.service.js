@@ -192,6 +192,12 @@ export async function listarTrabajadoresAsignados(codigoEvento) {
 
     return {
         numeroVisible: evento.numeroVisible,
+        evento: {
+            cantidadPersonas: evento.cantidadPersonas,
+            restriccionesAlimentarias: evento.restriccionesAlimentarias,
+            comentariosAlcohol: evento.comentariosAlcohol,
+            comentariosAdicionales: evento.comentariosAdicionales
+        },
         total: participaciones.length,
         requerimientos,
         asignaciones: participaciones.map((participacion) => ({
