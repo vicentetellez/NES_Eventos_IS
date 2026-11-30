@@ -59,6 +59,8 @@ model Trabajador {
   esExterno             Boolean                       @default(false) @map("es_externo")
   sueldo                Int?                      
   aniosExperiencia      Int?                          @map("anios_experiencia")
+  // FOTO DEL TRABAJADOR COMO DATA URL BASE64 (EJ: data:image/jpeg;base64,...). SI ES NULL EL FRONTEND MUESTRA LA IMAGEN POR DEFECTO
+  imagen                String?                       @db.Text
   activo                Boolean                       @default(true)
   fechaRegistro         DateTime                      @default(now()) @map("fecha_registro") @db.Timestamptz(3)
 
