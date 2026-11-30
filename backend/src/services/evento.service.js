@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import prisma from '../config/prisma.js';
 import { AppError } from '../helpers/responses.js'
+import { esFechaEventoConAnticipacion } from '../schemas/evento.schema.js';
 import { obtenerOrCrearCliente } from './cliente.service.js';
 import { crearAsignacionesBanqueteria } from './banqueteria.service.js';
 import { calcularPrimerAbono } from './calculoPresupuesto.service.js';
@@ -386,6 +387,9 @@ async function asignarBanqueteriasTransaccion(prismaTransaction, codigoEvento, l
 }
 
 export async function solicitudEvento(rutCliente, datosClienteNuevo, datosEventoNuevo, listaBanqueterias) {
+    if (!esFechaEventoConAnticipacion(datosEventoNuevo?.fechaEvento)) {
+        throw new AppError('La fecha del evento debe ser al menos 1 mes y medio después de hoy', 400);
+    }
     return prisma.$transaction(async (x) => {
         const nuevoEvento = await crearEventoTransaccion(x, rutCliente, datosClienteNuevo, datosEventoNuevo);
 

@@ -21,7 +21,17 @@ const getIconForTipo = (nombre = '') => {
 };
 
 const DURATION_OPTIONS = ["2 horas", "3 horas", "4 horas", "5 horas", "6 horas", "7 horas", "8+ horas"];
-const MIN_EVENT_DATE = new Date(Date.now() + 60 * 24 * 3600000).toISOString().split("T")[0];
+// Fecha mínima para eventos: 1 mes y medio (45 días) después de hoy
+export const getMinEventDate = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 45);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+const MIN_EVENT_DATE = getMinEventDate();
+const isValidEventDate = (value) => !!value && value >= MIN_EVENT_DATE;
 const MAX_GUESTS = 100000;
 const isValidGuestCount = (value) => value !== '' && Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= MAX_GUESTS;
 
@@ -93,7 +103,7 @@ export default function FormularioSolicitud() {
 
   const canNext = () => {
     if (step === 1) return !!form.eventType;
-    if (step === 2) return !!(form.date && form.timeStart && form.duration && isValidGuestCount(form.guests));
+    if (step === 2) return !!(isValidEventDate(form.date) && form.timeStart && form.duration && isValidGuestCount(form.guests));
     if (step === 3) return true;
     if (step === 4) {
       if (!form.rut || !form.terms) return false;
@@ -105,6 +115,10 @@ export default function FormularioSolicitud() {
 
   // ─── Mapeo de datos para Backend / Zod ──────────────────────────────────────
   const handleSubmit = async () => {
+    if (!isValidEventDate(form.date)) {
+      setSubmitError('La fecha del evento debe ser al menos 1 mes y medio después de hoy.');
+      return;
+    }
     if (!isValidGuestCount(form.guests)) {
       setSubmitError('La cantidad de invitados debe ser un número entero entre 1 y 100.000.');
       return;
@@ -498,6 +512,14 @@ function Step2({ data, set, centrosEvento }) {
             min={MIN_EVENT_DATE}
             onChange={(e) => set({ date: e.target.value })}
           />
+          <p className="mt-1 text-xs text-[#f0ece4]/60">
+            Debe programarse con al menos 1 mes y medio de anticipación.
+          </p>
+          {data.date !== '' && !isValidEventDate(data.date) && (
+            <p role="alert" className="mt-1 text-xs text-red-300">
+              La fecha del evento debe ser al menos 1 mes y medio después de hoy.
+            </p>
+          )}
         </div>
         <div>
           <label className="block text-xs font-medium text-[#f0ece4]/60 uppercase tracking-wider mb-2">

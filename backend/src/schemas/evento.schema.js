@@ -69,6 +69,23 @@ export const getAllEventosByFilterEstadoSchema = z.object({
         })
 }).strict();
 
+export const DIAS_MINIMOS_ANTICIPACION_EVENTO = 45;
+
+export const getFechaMinimaEvento = (diasMinimos = DIAS_MINIMOS_ANTICIPACION_EVENTO) => {
+    const ahora = new Date();
+    const fechaChileStr = ahora.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    const [year, month, day] = fechaChileStr.split('-').map(Number);
+    const fechaMin = new Date(Date.UTC(year, month - 1, day + diasMinimos));
+    return fechaMin.toISOString().split('T')[0];
+};
+
+export const esFechaEventoConAnticipacion = (dateStr, diasMinimos = DIAS_MINIMOS_ANTICIPACION_EVENTO) => {
+    if (!dateStr || isNaN(Date.parse(dateStr))) return false;
+    const fechaEventoStr = String(dateStr).split('T')[0];
+    const fechaMinStr = getFechaMinimaEvento(diasMinimos);
+    return fechaEventoStr >= fechaMinStr;
+};
+
 export const createEventoSchema = z.object({
     eventoData: z.object({
 
@@ -83,6 +100,9 @@ export const createEventoSchema = z.object({
                 })
                 .refine((date) => !isNaN(Date.parse(date)), {
                     message: "Fecha del evento inválida"
+                })
+                .refine((date) => esFechaEventoConAnticipacion(date), {
+                    message: "La fecha del evento debe ser al menos 1 mes y medio después de hoy."
                 }),
             horaInicio: z
                 .string({
