@@ -1,5 +1,6 @@
 import prisma from '../src/config/prisma.js';
 import argon2 from "argon2";
+import { getRutCheckDigit } from 'rut-kit';
 import { ARGON2_TYPE, ARGON2_MEMORY_COST, ARGON2_TIME_COST, ARGON2_PARALLELISM } from '../src/config/configEnv.js';
 
 async function seedRegiones(){
@@ -490,6 +491,89 @@ async function seedTrabajadores(){
     } catch (error) {
         console.error('Error al sembrar trabajadores:', error);
     }
+
+    const ejemplos = [
+        { nombre: 'Alba', apellido: 'Campos', especialidad: 'Garzon', esExterno: false },
+        { nombre: 'Bruno', apellido: 'Reyes', especialidad: 'Garzon', esExterno: false },
+        { nombre: 'Camila', apellido: 'Vidal', especialidad: 'Garzon', esExterno: false },
+        { nombre: 'Diego', apellido: 'Bravo', especialidad: 'Garzon', esExterno: false },
+        { nombre: 'Elena', apellido: 'Soto', especialidad: 'Garzon', esExterno: true },
+        { nombre: 'Felipe', apellido: 'Lagos', especialidad: 'Garzon', esExterno: true },
+        { nombre: 'Gabriela', apellido: 'Pinto', especialidad: 'Garzon', esExterno: true },
+        { nombre: 'Hugo', apellido: 'Mora', especialidad: 'Garzon', esExterno: true },
+        { nombre: 'Isabel', apellido: 'Rojas', especialidad: 'Tecnico de sonido', esExterno: false },
+        { nombre: 'Javier', apellido: 'Silva', especialidad: 'Tecnico de sonido', esExterno: false },
+        { nombre: 'Karina', apellido: 'Vega', especialidad: 'Tecnico de sonido', esExterno: true },
+        { nombre: 'Leonardo', apellido: 'Cruz', especialidad: 'Tecnico de sonido', esExterno: true },
+        { nombre: 'Marcela', apellido: 'Fuentes', especialidad: 'Iluminador', esExterno: false },
+        { nombre: 'Nicolas', apellido: 'Vargas', especialidad: 'Iluminador', esExterno: false },
+        { nombre: 'Olivia', apellido: 'Torres', especialidad: 'Electrico', esExterno: false },
+        { nombre: 'Pablo', apellido: 'Castro', especialidad: 'Electrico', esExterno: false },
+        { nombre: 'Rocio', apellido: 'Navarro', especialidad: 'Auxiliar', esExterno: false },
+        { nombre: 'Samuel', apellido: 'Molina', especialidad: 'Auxiliar', esExterno: false },
+        { nombre: 'Tamara', apellido: 'Diaz', especialidad: 'Personal de apoyo', esExterno: false },
+        { nombre: 'Vicente', apellido: 'Flores', especialidad: 'Personal de apoyo', esExterno: false }
+    ].map((ejemplo, indice) => {
+        const numeroRut = String(30001001 + indice);
+        return {
+            ...ejemplo,
+            rut: `${numeroRut}-${getRutCheckDigit(numeroRut)}`,
+            email: `trabajador.ejemplo.${indice + 1}@example.com`
+        };
+    });
+
+    await prisma.$transaction(async (tx) => {
+        const especialidades = await tx.especialidad.findMany({
+            where: { nombre: { in: [...new Set(ejemplos.map(({ especialidad }) => especialidad))] } },
+            select: { codigo: true, nombre: true }
+        });
+        const codigosEspecialidad = new Map(especialidades.map(({ nombre, codigo }) => [nombre, codigo]));
+        for (const { especialidad } of ejemplos) {
+            if (!codigosEspecialidad.has(especialidad)) {
+                throw new Error(`No se encontró la especialidad "${especialidad}" para los trabajadores de ejemplo`);
+            }
+        }
+
+        const ruts = ejemplos.map(({ rut }) => rut);
+        const personasExistentes = await tx.persona.findMany({
+            where: { rut: { in: ruts } },
+            select: { rut: true, email: true }
+        });
+        const personasPorRut = new Map(personasExistentes.map((persona) => [persona.rut, persona]));
+        for (const ejemplo of ejemplos) {
+            const persona = personasPorRut.get(ejemplo.rut);
+            if (persona && persona.email !== ejemplo.email) {
+                throw new Error(`El RUT ${ejemplo.rut} ya pertenece a otra persona`);
+            }
+        }
+
+        await tx.persona.createMany({
+            data: ejemplos.filter(({ rut }) => !personasPorRut.has(rut)).map((ejemplo) => ({
+                rut: ejemplo.rut,
+                nombre: ejemplo.nombre,
+                primerApellido: ejemplo.apellido,
+                telefono: '900000000',
+                email: ejemplo.email,
+                codigoComuna: 181
+            }))
+        });
+        await tx.trabajador.createMany({
+            data: ejemplos.map(({ rut, esExterno }) => ({
+                rut,
+                esExterno,
+                sueldo: esExterno ? null : 900000
+            })),
+            skipDuplicates: true
+        });
+        await tx.trabajadorTieneEspecialidad.createMany({
+            data: ejemplos.map(({ rut, especialidad }) => ({
+                rutTrabajador: rut,
+                codigoEspecialidad: codigosEspecialidad.get(especialidad)
+            })),
+            skipDuplicates: true
+        });
+    });
+    console.log('Trabajadores de ejemplo y sus especialidades sembrados correctamente.');
 }
 
 async function seedUsuarios(){
@@ -1012,13 +1096,13 @@ async function main(){
     await seedComunas();
     await seedPersonas();
     await seedClientes();
-    await seedTrabajadores();
     await seedUsuarios();
     await seedTipoEventos();
     await seedCentroEventos();
     await seedBanqueteria();
     await seedEventos();
     await seedCatalogosPresupuesto();
+    await seedTrabajadores();
     await seedEspecialidadesTrabajadoresEvento();
     await seedParticipacionesEventos();
 }
