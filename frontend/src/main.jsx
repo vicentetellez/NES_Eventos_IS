@@ -11,6 +11,7 @@ import FormularioEvaluacion from './pages/resenaEvento.jsx'
 import CalendarioEvento from './pages/Calendario.jsx'
 import RankingTrabajadores from './pages/RankingTrabajadores.jsx'
 import PanelCatalogo from './pages/PanelCatalogo.jsx'
+import PanelTrabajadores from './pages/PanelTrabajadores.jsx'
 
 import Presupuestos from './pages/Presupuestos.jsx'
 import PresupuestoEvento from './pages/PresupuestoEvento.jsx'
@@ -64,6 +65,10 @@ const router = createBrowserRouter([
       {
         path: 'panel/catalogos',
         element: <PanelCatalogo />,
+      },
+      {
+        path: 'panel/trabajadores',
+        element: <PanelTrabajadores />,
       },
       {
         path: 'panel/presupuestos',
