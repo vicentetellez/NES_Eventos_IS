@@ -114,6 +114,15 @@ function resumirEvento(evento) {
     };
 }
 
+function resumirEventoConSolicitud(evento) {
+    return {
+        ...resumirEvento(evento),
+        restriccionesAlimentarias: evento.restriccionesAlimentarias,
+        comentariosAlcohol: evento.comentariosAlcohol,
+        comentariosAdicionales: evento.comentariosAdicionales
+    };
+}
+
 export async function listarPresupuestos(estado) {
     const presupuestos = await prisma.presupuesto.findMany({
         where: estado ? { estado } : undefined,
@@ -194,7 +203,7 @@ export async function obtenerPrecargaPresupuesto(codigoEvento, cantidadPersonasS
 
     return {
         evento: {
-            ...resumirEvento(evento),
+            ...resumirEventoConSolicitud(evento),
             cantidadPersonas: cantidadPersonasSimulada ?? evento.cantidadPersonas
         },
         tipoEvento: evento.tipoEvento
@@ -208,7 +217,7 @@ export async function obtenerPresupuesto(codigoEvento) {
     const presupuesto = await obtenerPresupuestoDeEventoOError(codigoEvento);
     return {
         presupuesto: formatearPresupuesto(presupuesto, presupuesto.evento),
-        evento: resumirEvento(presupuesto.evento)
+        evento: resumirEventoConSolicitud(presupuesto.evento)
     };
 }
 

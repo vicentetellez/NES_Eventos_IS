@@ -472,14 +472,34 @@ export default function PresupuestoEvento() {
           </div>
         </header>
 
-        <section className="mb-6 rounded-xl border border-white/10 bg-[#131622] p-5 text-sm text-[#f0ece4]/70">
-          <h2 className="mb-3 text-lg font-semibold text-[#f0ece4]">Datos de la cotización</h2>
-          <p>Cliente: {evento.cliente?.nombre ?? 'No registrado'}</p>
-          <p>RUT: {evento.cliente?.rut ?? 'No registrado'}</p>
-          <p>Teléfono: {evento.cliente?.telefono ?? 'No registrado'}</p>
-          <p>Correo: {evento.cliente?.email ?? 'No registrado'}</p>
-          <p>Creada por: {presupuesto?.creador?.nombre ?? 'No registrado'}</p>
+        <section className="mb-6 grid gap-6 rounded-xl border border-white/10 bg-[#131622] p-5 text-sm text-[#f0ece4]/70 md:grid-cols-2">
+          <div>
+            <h2 className="mb-3 text-lg font-semibold text-[#f0ece4]">Datos de la cotización</h2>
+            <p>Cliente: {evento.cliente?.nombre ?? 'No registrado'}</p>
+            <p>RUT: {evento.cliente?.rut ?? 'No registrado'}</p>
+            <p>Teléfono: {evento.cliente?.telefono ?? 'No registrado'}</p>
+            <p>Correo: {evento.cliente?.email ?? 'No registrado'}</p>
+            <p>Creada por: {presupuesto?.creador?.nombre ?? 'No registrado'}</p>
+          </div>
+          <div className="min-w-0">
+            <h2 className="mb-3 text-lg font-semibold text-[#f0ece4]">Datos de la solicitud</h2>
+            <dl className="space-y-3">
+              <div>
+                <dt className="font-semibold text-[#f0ece4]/80">Alergias o restricciones alimentarias</dt>
+                <dd className="whitespace-pre-wrap break-words">{evento.restriccionesAlimentarias?.trim() || 'No registrado'}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold text-[#f0ece4]/80">Servicio de alcohol</dt>
+                <dd className="whitespace-pre-wrap break-words">{evento.comentariosAlcohol?.trim() || 'No registrado'}</dd>
+              </div>
+              <div>
+                <dt className="font-semibold text-[#f0ece4]/80">Observaciones o requerimientos adicionales</dt>
+                <dd className="whitespace-pre-wrap break-words">{evento.comentariosAdicionales?.trim() || 'No registrado'}</dd>
+              </div>
+            </dl>
+          </div>
         </section>
+
 
         {requiereFijarHoras && (
           <section className="mb-6 rounded-xl border border-[#c9a84c]/30 bg-[#131622] p-5">
