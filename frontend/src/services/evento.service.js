@@ -72,7 +72,7 @@ export const solicitudEvento = async (payload) => {
     const { data } = await api.post('/evento/solicitud', payload);
     return data;
   } catch (error) {
-    const mensajeError = error.response?.data?.message || 'Error al enviar la solicitud de evento';
+    const mensajeError = error.response.data.detalles[0].mensaje || 'Error al enviar la solicitud de evento';
     throw new Error(mensajeError, { cause: error });
   }
 };
