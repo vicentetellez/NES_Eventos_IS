@@ -1,7 +1,20 @@
 import prisma from '../src/config/prisma.js';
 import argon2 from "argon2";
 import { getRutCheckDigit } from 'rut-kit';
+import { readFileSync } from 'node:fs';
 import { ARGON2_TYPE, ARGON2_MEMORY_COST, ARGON2_TIME_COST, ARGON2_PARALLELISM } from '../src/config/configEnv.js';
+
+// Imagen por defecto de los trabajadores: la misma que usa el frontend para "desconocido"
+const IMAGEN_TRABAJADOR_DEFECTO = `data:image/jpeg;base64,${readFileSync(
+    new URL('../../frontend/src/assets/desconocido.jpg', import.meta.url)
+).toString('base64')}`;
+
+async function asignarImagenPorDefectoTrabajadores(ruts) {
+    await prisma.trabajador.updateMany({
+        where: { rut: { in: ruts }, imagen: null },
+        data: { imagen: IMAGEN_TRABAJADOR_DEFECTO }
+    });
+}
 
 async function seedRegiones(){
     try {
@@ -479,13 +492,14 @@ async function seedTrabajadores(){
         const countTrabajador = await prisma.trabajador.count();
         if(countTrabajador === 0){
             const trabajadores = [
-                { rut: '11223344-K', esExterno: false, sueldo: 900000 },
-                { rut: '55667788-3', esExterno: true }
+                { rut: '11223344-K', esExterno: false, sueldo: 900000, imagen: IMAGEN_TRABAJADOR_DEFECTO },
+                { rut: '55667788-3', esExterno: true, imagen: IMAGEN_TRABAJADOR_DEFECTO }
             ];
             await prisma.trabajador.createMany({ data: trabajadores });
             console.log('Trabajadores sembrados correctamente.');
         }
         else {
+            await asignarImagenPorDefectoTrabajadores(['11223344-K', '55667788-3']);
             console.log('Trabajadores ya existen en la base de datos.');
         }
     } catch (error) {
@@ -561,7 +575,8 @@ async function seedTrabajadores(){
             data: ejemplos.map(({ rut, esExterno }) => ({
                 rut,
                 esExterno,
-                sueldo: esExterno ? null : 900000
+                sueldo: esExterno ? null : 900000,
+                imagen: IMAGEN_TRABAJADOR_DEFECTO
             })),
             skipDuplicates: true
         });
@@ -573,6 +588,7 @@ async function seedTrabajadores(){
             skipDuplicates: true
         });
     });
+    await asignarImagenPorDefectoTrabajadores(ejemplos.map(({ rut }) => rut));
     console.log('Trabajadores de ejemplo y sus especialidades sembrados correctamente.');
 }
 
@@ -1007,7 +1023,7 @@ async function seedEspecialidadesTrabajadoresEvento() {
         const trabajador = await prisma.trabajador.upsert({
             where: { rut },
             update: {},
-            create: { rut, esExterno: false, sueldo: 900000 }
+            create: { rut, esExterno: false, sueldo: 900000, imagen: IMAGEN_TRABAJADOR_DEFECTO }
         });
         if (!trabajador.activo || trabajador.esExterno) {
             throw new Error(`El trabajador de prueba ${rut} debe estar activo y ser interno`);
@@ -1024,6 +1040,7 @@ async function seedEspecialidadesTrabajadoresEvento() {
             });
         }
     }
+    await asignarImagenPorDefectoTrabajadores(trabajadoresEvento.map(({ rut }) => rut));
 }
 
 async function seedParticipacionesEventos() {
