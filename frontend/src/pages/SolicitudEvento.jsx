@@ -106,7 +106,7 @@ export default function FormularioSolicitud() {
   // ─── Mapeo de datos para Backend / Zod ──────────────────────────────────────
   const handleSubmit = async () => {
     if (!isValidGuestCount(form.guests)) {
-      setSubmitError('La cantidad de invitados debe ser un número entero entre 1 y 500.000.');
+      setSubmitError('La cantidad de invitados debe ser un número entero entre 1 y 100.000.');
       return;
     }
     try {
@@ -548,9 +548,9 @@ function Step2({ data, set, centrosEvento }) {
             value={data.guests}
             onChange={(e) => handleGuestsChange(e.target.value)}
           />
-          <p id="guests-help" className="mt-1 text-xs text-[#f0ece4]/60">Entre 1 y 500.000 invitados.</p>
+          <p id="guests-help" className="mt-1 text-xs text-[#f0ece4]/60">Entre 1 y 100.000 invitados.</p>
           {data.guests !== '' && !isValidGuestCount(data.guests) && (
-            <p role="alert" className="mt-1 text-xs text-red-300">Ingresa un número entero entre 1 y 500.000.</p>
+            <p role="alert" className="mt-1 text-xs text-red-300">Ingresa un número entero entre 1 y 100.000.</p>
           )}
         </div>
       </div>
